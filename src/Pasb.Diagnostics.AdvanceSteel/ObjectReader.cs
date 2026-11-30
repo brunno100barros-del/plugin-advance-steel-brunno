@@ -68,6 +68,14 @@ internal static class ObjectReader
         TryHeader(header, "uniqueId", () => JsonValue.Create(o.GetUniqueId().ToString("D")));
         step("identidade: Type");
         TryHeader(header, "objectType", () => ValueSerializer.EnumValue(o.Type()));
+        // Classe IFC escolhida pelo usuário (PASB_CLASSE_IFC). Ausente = sem registro; nunca falha a leitura.
+        step("identidade: XData " + Pasb.Model.IfcOverride.XDataName);
+        try
+        {
+            if (Pasb.Model.IfcOverride.FromBytes(o.getXData(Pasb.Model.IfcOverride.XDataName)) is { } ov)
+                header[Pasb.Model.IfcOverride.JsonKey] = ov.ToJson();
+        }
+        catch (Exception) { }
 
         // 5.2 Getters automáticos (públicos, de instância, legíveis, sem índice, incluindo herdados)
         foreach (PropertyInfo p in Getters(t))

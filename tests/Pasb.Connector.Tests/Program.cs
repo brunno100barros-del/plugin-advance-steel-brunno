@@ -442,6 +442,43 @@ internal static class Program
             True(j.RowCount == 5 && j.TieDirection == SagTieDirection.Cross, "configuração em JSON");
         });
 
+        Run("mão francesa: cantoneira na lateral da terça, chapa soldada no banzo, 2 grupos de parafusos", () =>
+        {
+            // Terça Ue 127 (V 0..127), banzo U 100x40 com face lateral em U = 50 e topo 500 abaixo da terça.
+            var m = new KneeSideInput(127, 50, -500, -540, true, 40);
+            var p = new KneeBraceParams();
+            var r = new KneeResult();
+            foreach (int s in KneeBraceGeometry.SidesOf(p.Sides)) KneeBraceGeometry.BuildSide(p, m, s, r);
+            True(r.Errors.Count == 0, "sem erros: " + string.Join("; ", r.Errors));
+            True(r.Parts.Count(x => x.Kind == KneePartKind.Brace) == 2 && r.Parts.Count(x => x.Kind == KneePartKind.Plate) == 2, "dois lados");
+            KneePart brace = r.Parts.First(x => x.Kind == KneePartKind.Brace && x.Side == 1);
+            KneePart pt = r.Parts.First(x => x.Id == "MF_P_PT"), pc = r.Parts.First(x => x.Id == "MF_P_PC");
+            True(Math.Abs(pt.Origin.X - 600) < 1e-9 && Math.Abs(pt.Origin.Y - 63.5) < 1e-9 && pt.Origin.Z == 0, "parafuso na alma: 600 do eixo, meio da alma, na face externa");
+            True(Math.Abs(pc.Origin.X - 140) < 1e-9 && Math.Abs(pc.Origin.Y - (-440)) < 1e-9, "parafuso da chapa: 90 da face do banzo, 60 acima do topo");
+            True(pt.Connects.Contains("purlin") && pc.Connects.Contains("plate"), "parafusos ligam terça e chapa");
+            True(brace.LegB.Z == 1 && Math.Abs(brace.HeelStart.Z) < 1e-9, "aba encostada no plano da alma, a outra saindo para fora (nunca por baixo da terça)");
+            V3 d = (brace.End - brace.Start).Unit;
+            True(Math.Abs((brace.End - pt.Origin).Length - 25) < 1e-9 && Math.Abs((pc.Origin - brace.Start).Length - 25) < 1e-9, "25 mm do furo às pontas");
+            True(Math.Abs(V3.Dot(brace.HeelStart - brace.Start, d)) < 1e-9 && Math.Abs((brace.HeelStart - brace.Start).Length - 22) < 1e-9, "furação automática 22 (55% da aba de 40)");
+            KneePart plate = r.Parts.First(x => x.Id == "MF_P_CH");
+            True(plate.Polygon.Min(q => q.X) == 50 && plate.Polygon.Min(q => q.Y) == -540 && plate.Polygon.Max(q => q.Y) == -380, "chapa da face do banzo, da base do banzo até 120 acima do topo");
+            True(plate.Polygon.Length == 5, "chapa com chanfro");
+            True(r.Parts.Count(x => x.Kind == KneePartKind.Weld) == 2, "uma solda por chapa");
+
+            var p2 = new KneeBraceParams { Sides = KneeSides.Negative, PurlinBoltCount = 2, PlateChamfer = 0, PlateBelowTop = 10 };
+            var r2 = new KneeResult();
+            foreach (int s in KneeBraceGeometry.SidesOf(p2.Sides)) KneeBraceGeometry.BuildSide(p2, m, s, r2);
+            True(r2.Parts.All(x => x.Side == -1) && r2.Parts.Single(x => x.Kind == KneePartKind.Plate).Polygon.Length == 4, "só um lado, chapa retangular");
+            True(r2.Parts.Single(x => x.Kind == KneePartKind.Plate).Polygon.Min(q => q.Y) == -510, "chapa desce 10 abaixo do topo");
+            KneePart pt2 = r2.Parts.Single(x => x.Id == "MF_N_PT");
+            True(pt2.Count == 2 && pt2.Origin.X < 600, "2 parafusos na alma, o primeiro no ponto de 600");
+
+            var bad = new KneeResult();
+            KneeBraceGeometry.BuildSide(new KneeBraceParams { PurlinBoltDistance = 100 }, m, 1, bad);
+            True(bad.Errors.Count > 0, "mão francesa que não sobe para a terça é recusada");
+            True(KneeBraceParams.FromJson(new KneeBraceParams { PurlinBoltDistance = 450 }.ToJson()).PurlinBoltDistance == 450, "configuração em JSON");
+        });
+
         // ------------------------------------------------------------------ ponte local
         await RunAsync("ponte: ida e volta, erro do manipulador e arquivo de descoberta", async () =>
         {

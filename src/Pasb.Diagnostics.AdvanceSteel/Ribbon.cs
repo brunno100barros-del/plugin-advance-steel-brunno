@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -55,16 +55,20 @@ internal static class PasbRibbon
         tab.Panels.Add(Panel("IFC", Large("Exportar\nIFC", "PASB_EXPORTAR_IFC", "IFC", false,
             "Exporta o modelo para IFC4 georreferenciado, com todas as propriedades do Advance Steel."),
             Large("Importar\nIFC", "PASB_IMPORTAR_IFC", "IMP", false,
-            "Importa qualquer IFC como sólidos (plotam) ou malhas (leves), com níveis, cores por nível, layers e blocos.")));
+            "Importa qualquer IFC como sólidos (plotam) ou malhas (leves), com níveis, cores por nível, layers e blocos."),
+            Large("Classe\nIFC", "PASB_CLASSE_IFC", "CLS", false,
+            "Define a classe IFC das peças selecionadas (ex.: perfis de laje → IfcSlab FLOOR). Vale na exportação IFC.")));
         tab.Panels.Add(Panel("Ligações",
             Large("Menu de\nligações", "PASB_LIGACOES", "LIG", false,
                 "Lista as ligações do PASB (contraventamento em X, sistema antidobra...) com uma descrição de cada uma. Escolha e clique Criar."),
             Large("Contraventa-\nmento em X", "PASB_CONTRAVENTAMENTO", "CV", false,
-                "Macro (ligação nativa) de contraventamento em X com barra redonda e esticador: clique os 2 cantos opostos (plano XY da UCS) e, se quiser, as vigas de apoio. Para editar: duplo clique na caixa cinza da ligação."),
+                "Macro (ligação nativa) de contraventamento em X com barra redonda e esticador: clique os 2 cantos opostos (plano XY da UCS) e, se quiser, as vigas de apoio. Para editar: botão direito numa peça da ligação > Editar ligação."),
             Large("Sistema\nantidobra", "PASB_ANTIDOBRA", "AD", false,
-                "Macro (ligação nativa) de correntes de terça: agulhas entre as almas, barras rígidas com cantoneiras parafusadas e tirantes diagonais. Selecione as terças de uma água e depois os pórticos A e B (ENTER usa as pontas das terças). Para editar: duplo clique na caixa cinza."),
+                "Macro (ligação nativa) de correntes de terça: agulhas entre as almas, barras rígidas com cantoneiras parafusadas e tirantes diagonais. Selecione as terças de uma água e depois os pórticos A e B (ENTER usa as pontas das terças). Para editar: botão direito numa peça da ligação > Editar ligação."),
+            Large("Mão\nfrancesa", "PASB_MAOFRANCESA", "MF", false,
+                "Macro (ligação nativa) de mão francesa entre a terça e o banzo inferior: cantoneira (ou perfil) parafusada na lateral da terça e numa chapa soldada no banzo. Clique a terça e depois o banzo inferior. Para editar: botão direito numa peça da ligação > Editar ligação."),
             Large("Editar\ncontravent.", "PASB_EDITAR_CONTRAVENTAMENTO", "ED", false,
-                "Só para contraventamentos da versão simples (antes da macro nativa). A macro nativa edita com duplo clique na caixa cinza.")));
+                "Só para contraventamentos da versão simples (antes da macro nativa). A macro nativa edita pelo botão direito numa peça > Editar ligação.")));
         tab.Panels.Add(Panel("Render",
             Large("Renderizar", "PASB_RENDERIZAR", "RND", false,
                 "Abre uma janela com a estrutura renderizada na vista atual (realista ou render completo com materiais e luzes). Nada é salvo: na janela há Salvar imagem, Copiar e Inserir na prancha."),
@@ -117,8 +121,8 @@ internal static class PasbRibbon
         LargeImage = Icon(glyph, eye, 32),
         Image = Icon(glyph, eye, 16),
         ToolTip = tooltip,
-        // Cancela o comando em andamento e executa. O "Editar" não cancela, para aproveitar a peça já selecionada.
-        CommandParameter = (command == "PASB_EDITAR_CONTRAVENTAMENTO" ? "" : "\x03\x03") + command + " ",
+        // Cancela o comando em andamento e executa. "Editar" e "Classe IFC" não cancelam, para aproveitar as peças já selecionadas.
+        CommandParameter = (command.StartsWith("PASB_EDITAR_", StringComparison.Ordinal) || command == "PASB_CLASSE_IFC" ? "" : "\x03\x03") + command + " ",
         CommandHandler = new SendCommand(),
     };
 

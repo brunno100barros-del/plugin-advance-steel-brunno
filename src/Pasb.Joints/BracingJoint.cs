@@ -32,6 +32,9 @@ internal static class Ids
 /// na largura do banzo e soldada na viga. Como é ligação nativa, aparece como caixa cinza, edita com duplo clique e
 /// se recalcula quando as entradas mudam.
 /// </summary>
+// ComVisible + Guid = ClassID registrado em HRLDefinition: o Advance Steel abre a janela de parâmetros por ele.
+[System.Runtime.InteropServices.ComVisible(true)]
+[System.Runtime.InteropServices.Guid("3B9F2C71-6E54-4A8D-9C1E-58D07A2F4B16")]
 public sealed class BracingJoint : IRule
 {
     private BracingParams _p = new();

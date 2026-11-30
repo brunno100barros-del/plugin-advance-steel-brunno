@@ -18,6 +18,8 @@ public sealed class ExportReport
     public int Properties { get; set; }
     public int PropertiesWithoutValue { get; set; }
     public int GroupsFromJoints { get; set; }
+    /// <summary>Peças exportadas com a classe IFC escolhida pelo usuário (XData PASB_CLASSE_IFC).</summary>
+    public int ClassOverrides { get; set; }
     public List<string> Limitations { get; } = new();
     public List<string> Warnings { get; } = new();
     public JsonObject? Georeference { get; set; }
@@ -152,7 +154,17 @@ public static class IfcExporter
             string gid = ElementGid(e);
             string name = NameOf(e);
             int id;
-            switch (e.Category)
+            string ifcClass = IfcClassOf(e.Category);
+            if (e.IfcOverride is { } ov && Overridable(e.Category))
+            {
+                // Classe escolhida pelo usuário (PASB_CLASSE_IFC): mesma geometria e propriedades, outra entidade/tipo.
+                // Todas as classes do catálogo têm os mesmos 9 atributos (IfcOverride.Catalog).
+                ifcClass = ov.IfcClass;
+                id = w.Add(ov.IfcClass, Str(gid), Null, Str(name), Null, Str(ov.ObjectType ?? e.SourceType), Ref(elemPl),
+                    Shape(w, bodies, e, k, body, axisCtx, r), Str(e.SourceHandle), Enum(ov.PredefinedType));
+                r.ClassOverrides++;
+            }
+            else switch (e.Category)
             {
                 case "beam":
                     id = w.Add("IfcBeam", Str(gid), Null, Str(name), Null, Str(e.SourceType), Ref(elemPl), Shape(w, bodies, e, k, body, axisCtx, r), Str(e.SourceHandle), Enum("BEAM"));
@@ -193,7 +205,7 @@ public static class IfcExporter
             }
             if (e.SourceHandle is not null) byHandle[e.SourceHandle] = id;
             if (e.Category is not ("joint" or "connection" or "joint_parameters")) contained.Add(id);
-            Count(r.ExportedByIfcClass, IfcClassOf(e.Category));
+            Count(r.ExportedByIfcClass, ifcClass);
             if (x.Info.SummaryProperties)
             {
                 r.Properties += SummaryPset.Write(w, e, id, gid, k, metre, kg, area);
@@ -222,6 +234,8 @@ public static class IfcExporter
         }
         if (bodies.MapCount > 0)
             Note(r, $"Parafusos e chumbadores: {bodies.MapCount} geometria(s) de parafuso diferente(s), repetidas por IfcMappedItem.");
+        if (r.ClassOverrides > 0)
+            Note(r, $"{r.ClassOverrides} peça(s) exportada(s) com a classe IFC definida pelo usuário (PASB_CLASSE_IFC).");
         foreach (string wmsg in x.Info.Warnings) r.Warnings.Add(wmsg);
 
         return w.Build(opt.FileName, x.Info.StartedUtc ?? DateTime.UtcNow.ToString("s"));
@@ -423,6 +437,9 @@ public static class IfcExporter
             w.Add("IfcPropertySingleValue", Str("Category"), Null, Typed("IfcLabel", e.Category), Null),
             w.Add("IfcPropertySingleValue", Str("NeutralStatus"), Null, Typed("IfcLabel", e.Status.ToString()), Null),
         };
+        if (e.IfcOverride is { } ov && Overridable(e.Category))
+            origin.Add(w.Add("IfcPropertySingleValue", Str("IfcClassOverride"), Str("Classe IFC definida pelo usuário (PASB_CLASSE_IFC); padrão: " + IfcClassOf(e.Category)),
+                Typed("IfcLabel", ov.ToString()), Null));
         psetIds.Add(w.Add("IfcPropertySet", Str(IfcGuid.Compress(IfcGuid.FromName(gid + "/AS_Origin"))), Null, Str("AS_Origin"), Null, Refs(origin)));
         r.Properties += origin.Count;
 
@@ -474,6 +491,9 @@ public static class IfcExporter
     private static string Typed(string ifcType, double d) => ifcType.ToUpperInvariant() + "(" + Real(d) + ")";
 
     // ------------------------------------------------------------------ utilidades
+
+    /// <summary>Categorias cuja classe IFC o usuário pode trocar: peças físicas (não ligações, soldas nem objetos internos).</summary>
+    internal static bool Overridable(string category) => category is not ("joint" or "connection" or "joint_parameters" or "internal" or "weld");
 
     private static string IfcClassOf(string category) => category switch
     {

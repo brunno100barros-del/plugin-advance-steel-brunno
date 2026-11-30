@@ -72,6 +72,7 @@ public static class DiagnosticImporter
 
             e.SourceType = Str(o, "clrType")?.Split('.').Last();
             e.SourceUniqueId = Str(o, "uniqueId");
+            e.IfcOverride = IfcOverride.FromJson(o[IfcOverride.JsonKey]);
             if (o["inheritance"] is JsonArray inh) e.Inheritance.AddRange(inh.Select(v => v!.GetValue<string>()));
             e.Category = Categories.Of(e.Inheritance);
 

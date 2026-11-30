@@ -33,6 +33,9 @@ internal static class SagIds
 /// opcionalmente, os dois pórticos (A e B) entre os quais ficam as filas. A geometria é de <see cref="SagRodGeometry"/>;
 /// aqui as terças e os pórticos são medidos (posição da alma, espessura, altura) e as peças são criadas.
 /// </summary>
+// ComVisible + Guid = ClassID registrado em HRLDefinition: o Advance Steel abre a janela de parâmetros por ele.
+[System.Runtime.InteropServices.ComVisible(true)]
+[System.Runtime.InteropServices.Guid("8C2E5A14-3D7B-4F90-A1C6-2B94E07D5F38")]
 public sealed class SagRodJoint : IRule
 {
     private SagRodParams _p = new();

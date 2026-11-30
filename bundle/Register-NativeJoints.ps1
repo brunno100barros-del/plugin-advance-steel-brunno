@@ -57,7 +57,15 @@ $texts = @(
     @('UPS', 880113, '13 - Parafusos na rígida'),
     @('GUI', 880120, 'Selecione as terças entre os dois banzos e tecle ENTER'),
     @('GUI', 880121, 'PASB antidobra: clique no 1º banzo (pórtico A)'),
-    @('GUI', 880122, 'Clique no 2º banzo (pórtico B)')
+    @('GUI', 880122, 'Clique no 2º banzo (pórtico B)'),
+    @('UPS', 880200, 'PASB - Mão francesa'),
+    @('UPS', 880201, '1 - Geral'),
+    @('UPS', 880202, '2 - Mão francesa'),
+    @('UPS', 880203, '3 - Chapa no banzo'),
+    @('UPS', 880204, '4 - Parafusos na terça'),
+    @('UPS', 880205, '5 - Parafusos na chapa'),
+    @('GUI', 880220, 'PASB mão francesa: clique na terça'),
+    @('GUI', 880221, 'Clique no banzo inferior da tesoura')
 )
 
 function Invoke-Sql([string]$sql, [string]$db = 'master') {
@@ -133,15 +141,17 @@ foreach ($c in $countries) {
             "(880000, N'PASB - Contraventamento em X', N'PasbContraventamento', N'PASB', $dllKey, N'Pasb.Joints.BracingJoint', N'{3B9F2C71-6E54-4A8D-9C1E-58D07A2F4B16}', N'31');`n"
         $sql += "INSERT INTO [$rules].dbo.HRLDefinition ([Key],[RuleRunName],[InternalName],[Category],[Dll],[SubNameInDll],[ClassID],[Version]) VALUES " +
             "(880001, N'PASB - Sistema antidobra', N'PasbAntidobra', N'PASB', $dllKey, N'Pasb.Joints.SagRodJoint', N'{8C2E5A14-3D7B-4F90-A1C6-2B94E07D5F38}', N'31');`n"
+        $sql += "INSERT INTO [$rules].dbo.HRLDefinition ([Key],[RuleRunName],[InternalName],[Category],[Dll],[SubNameInDll],[ClassID],[Version]) VALUES " +
+            "(880002, N'PASB - Mão francesa', N'PasbMaoFrancesa', N'PASB', $dllKey, N'Pasb.Joints.KneeBraceJoint', N'{5D7A1E93-2B6C-4C08-9F35-A84E1B6D2C71}', N'31');`n"
         foreach ($t in $texts) {
             $sql += "INSERT INTO [$crtl].dbo.ErrorMessages (ErrorClass,ErrorType,ErrorNumber,ErrorText,Note) VALUES (N'$($t[0])', N'PRP', $($t[1]), " + (Sql-Text $t[2]) + ", N'PASB');`n"
         }
     }
     $sql += "COMMIT;"
     Invoke-Sql $sql | Out-Null
-    $n = Invoke-Sql "select count(*) from [$rules].dbo.HRLDefinition where [Key] in (880000, 880001)"
-    Write-Host ("  ligações registradas (2): " + ($(if ($n -eq 2) { 'sim' } else { 'não' })))
+    $n = Invoke-Sql "select count(*) from [$rules].dbo.HRLDefinition where [Key] in (880000, 880001, 880002)"
+    Write-Host ("  ligações registradas (3): " + ($(if ($n -eq 3) { 'sim' } else { 'não' })))
 }
 
 if ($Unregister) { Write-Host 'Pronto: macros do PASB removidas do Advance Steel.' }
-else { Write-Host 'Pronto. Abra o Advance Steel e use PASB > Menu de ligações (Contraventamento em X e Sistema antidobra).' }
+else { Write-Host 'Pronto. Abra o Advance Steel e use PASB > Menu de ligações (Contraventamento em X, Sistema antidobra e Mão francesa).' }

@@ -15,7 +15,7 @@ Você **não precisa** de Git, .NET SDK, Visual Studio nem do código-fonte.
 
 ## Jeito mais rápido: instalador .exe
 
-1. Baixe **[PASB-Instalador-0.14.3.exe](https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-Instalador-0.14.3.exe)**: é um arquivo só, com o plugin dentro.
+1. Baixe **[PASB-Instalador-0.15.0.exe](https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-Instalador-0.15.0.exe)**: é um arquivo só, com o plugin dentro.
 2. **Feche o Advance Steel.**
 3. Dê **dois cliques** no arquivo baixado e clique em **OK**.
    - Se o Windows mostrar "O Windows protegeu o computador" (SmartScreen), clique em **Mais informações → Executar assim mesmo**. O instalador não é assinado digitalmente.
@@ -29,15 +29,15 @@ O instalador também registra as ligações nativas (Contraventamento em X e Sis
 ## 1. Baixar o pacote
 
 1. Abra o repositório: <https://github.com/brunno100barros-del/plugin-advance-steel-brunno>
-2. Entre na pasta **`release`** e clique no arquivo **`PASB-<versão>.zip`** (por exemplo, `PASB-0.14.3.zip`).
+2. Entre na pasta **`release`** e clique no arquivo **`PASB-<versão>.zip`** (por exemplo, `PASB-0.15.0.zip`).
 3. Clique em **Download** (ícone de seta para baixo, à direita, ou em "Download raw file").
 
-> Link direto da versão atual: <https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-0.14.3.zip>
+> Link direto da versão atual: <https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-0.15.0.zip>
 
 **Conferir o download (opcional):** o arquivo `PASB-<versão>.zip.sha256`, ao lado do zip, traz o código de verificação. No PowerShell:
 
 ```powershell
-Get-FileHash "$env:USERPROFILE\Downloads\PASB-0.14.3.zip" -Algorithm SHA256
+Get-FileHash "$env:USERPROFILE\Downloads\PASB-0.15.0.zip" -Algorithm SHA256
 ```
 
 O resultado deve ser igual ao do arquivo `.sha256`, sem diferenciar maiúsculas de minúsculas.
@@ -47,7 +47,7 @@ O resultado deve ser igual ao do arquivo `.sha256`, sem diferenciar maiúsculas 
 1. **Feche o Advance Steel.** Se precisar, confira no Gerenciador de Tarefas que não ficou nenhum `acad.exe` aberto.
 2. **Descompacte o .zip inteiro.** Clique com o botão direito no arquivo, escolha **Extrair tudo...** e confirme em **Extrair**.
    - Não rode o instalador de dentro do .zip sem extrair.
-3. Abra a pasta extraída, `PASB-0.14.3`, e dê **dois cliques em `Instalar-PASB.cmd`**.
+3. Abra a pasta extraída, `PASB-0.15.0`, e dê **dois cliques em `Instalar-PASB.cmd`**.
    - Se o Windows mostrar "O Windows protegeu o computador" (SmartScreen), clique em **Mais informações → Executar assim mesmo**. O instalador é um script de texto; você pode abrir o `Instalar-PASB.ps1` no Bloco de Notas e ler o que ele faz.
 4. Espere a mensagem **"Pronto."** e aperte uma tecla para fechar.
 
@@ -70,9 +70,11 @@ A importação de IFC usa as bibliotecas livres xBIM e OpenCascade, sem modifica
 |---|---|
 | **Exportar IFC** | IFC4 georreferenciado (SIRGAS 2000/UTM ou X,Y,Z da obra), com o corpo real das peças e propriedades resumidas ou completas |
 | **Importar IFC** | Qualquer IFC como sólidos ou malhas, separado por nível com cor por nível ([docs/IFC-IMPORT.md](docs/IFC-IMPORT.md)) |
+| **Classe IFC** | Define a classe IFC das peças selecionadas, ex.: perfis de laje → IfcSlab ([docs/CLASSE-IFC.md](docs/CLASSE-IFC.md)) |
 | **Menu de ligações** | Lista as ligações do PASB e cria a escolhida |
 | **Contraventamento em X** | Ligação nativa de contraventamento com barra redonda e esticador ([docs/BRACING.md](docs/BRACING.md)) |
 | **Sistema antidobra** | Ligação nativa de correntes de terça: clique os 2 banzos e selecione as terças ([docs/ANTIDOBRA.md](docs/ANTIDOBRA.md)) |
+| **Mão francesa** | Ligação nativa entre terça e banzo inferior: clique a terça e o banzo ([docs/MAO-FRANCESA.md](docs/MAO-FRANCESA.md)) |
 | **Renderizar** | Janela com a estrutura renderizada na vista atual; salvar, copiar ou inserir na prancha só se quiser ([docs/RENDER.md](docs/RENDER.md)) |
 | **Vista realista na prancha** | Janela de vista no layout com estilo Realista, que sai realista na impressão |
 | **Numerar itens** | Numeração itemizada: peças iguais recebem a mesma marca, com prévia, filtros e confirmação ([docs/NUMBERING.md](docs/NUMBERING.md)) |
@@ -83,7 +85,7 @@ A importação de IFC usa as bibliotecas livres xBIM e OpenCascade, sem modifica
 
 ### Macros de ligação (uma vez por versão)
 
-As ligações **Contraventamento em X** e **Sistema antidobra** são ligações nativas do Advance Steel (caixa cinza, edição com duplo clique). Elas precisam ser registradas uma vez a cada versão nova:
+As ligações **Contraventamento em X**, **Sistema antidobra** e **Mão francesa** são ligações nativas do Advance Steel (caixa cinza, edição com duplo clique). Elas precisam ser registradas uma vez a cada versão nova:
 
 1. **Feche o Advance Steel.**
 2. Na pasta extraída, dê dois cliques em **`Registrar-Macros-PASB.cmd`**.

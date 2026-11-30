@@ -50,6 +50,8 @@ Cada exportação deverá gerar um relatório com contagem por categoria, elemen
 | internal (não abertos) | não exportado; contado no relatório | — |
 | outras | `IfcBuildingElementProxy` | Sem corpo |
 
+A classe de cada peça pode ser trocada pelo usuário com `PASB_CLASSE_IFC`, por exemplo perfil de laje → `IfcSlab` FLOOR. A escolha fica no XData `PASB_CLASSE_IFC` da peça; ver [docs/CLASSE-IFC.md](docs/CLASSE-IFC.md).
+
 ### Propriedades
 - Um Pset por classe declaradora, `AS_<Classe>` (por exemplo `AS_AtomicElement`, `AS_Beam`), mais `AS_Origin` (handle, tipo, GUID de origem, categoria e estado). O prefixo evita colisão com os `Pset_` padrão.
 - Nome = nome técnico original (com argumento, por exemplo `GetUserAttribute(3)`). Descrição = estado + unidade + erro.

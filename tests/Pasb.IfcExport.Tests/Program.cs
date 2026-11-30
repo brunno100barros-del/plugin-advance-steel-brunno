@@ -252,5 +252,27 @@ Run("sólido com faces para dentro é invertido (volume positivo)", () =>
     True(again[0][0].SequenceEqual(new[] { 3, 2, 1, 0 }), "já para fora: não inverte de novo");
 });
 
+Run("classe IFC do usuário: chapa marcada como laje sai IfcSlab FLOOR com ObjectType", () =>
+{
+    string plateLaje = Plate.Replace("\"handle\":\"C7\",", "\"handle\":\"C7\",\"ifcOverride\":{\"class\":\"IfcSlab\",\"predefinedType\":\"FLOOR\",\"objectType\":\"Laje 1\"},");
+    Extraction xo = DiagnosticImporter.Import(Run1, new[] { plateLaje, Bolt, Joint, Internal });
+    True(xo.Elements[0].IfcOverride == new IfcOverride("IfcSlab", "FLOOR", "Laje 1"), "lido do JSON");
+    string s = IfcExporter.Export(xo, new ExportOptions(Geo: geo), out ExportReport ro);
+    True(Regex.IsMatch(s, @"=IFCSLAB\('[^']{22}',\$,'[^']*',\$,'Laje 1',#\d+,#\d+,'C7',\.FLOOR\.\);"), "linha IfcSlab com corpo, tag e tipo");
+    True(!s.Contains("=IFCPLATE("), "não sai mais como IfcPlate");
+    True(ro.ExportedByIfcClass["IfcSlab"] == 1 && ro.ClassOverrides == 1, "relatório");
+    True(s.Contains("'IfcClassOverride'"), "rastro no AS_Origin");
+    True(s.Contains("=IFCGROUP("), "ligação continua grupo");
+});
+Run("classe IFC do usuário: inválida ou de dado antigo é ignorada", () =>
+{
+    True(IfcOverride.FromJson(System.Text.Json.Nodes.JsonNode.Parse("""{"class":"IfcSlab","predefinedType":"JOIST"}""")) is null, "tipo de outra classe");
+    True(IfcOverride.FromJson(System.Text.Json.Nodes.JsonNode.Parse("""{"class":"IfcWindow","predefinedType":"WINDOW"}""")) is null, "classe fora do catálogo");
+    True(new IfcOverride("IfcBeam", "USERDEFINED").Validate() is not null, "USERDEFINED exige ObjectType");
+    True(IfcOverride.FromBytes(System.Text.Encoding.UTF8.GetBytes("lixo")) is null, "bytes inválidos");
+    var ok = new IfcOverride("IfcMember", "PURLIN", "Terça cobertura");
+    True(IfcOverride.FromBytes(ok.ToBytes()) == ok, "ida e volta em bytes (UTF-8)");
+});
+
 Console.WriteLine($"{passed} passaram, {failed} falharam");
 return failed == 0 ? 0 : 1;

@@ -65,6 +65,8 @@ public sealed class NeutralElement
     public List<string> ValidationMessages { get; } = new();
     /// <summary>Identificação de objetos que não puderam ser abertos (classe AutoCAD, tipos AS).</summary>
     public JsonNode? Identification { get; set; }
+    /// <summary>Classe IFC escolhida pelo usuário (XData PASB_CLASSE_IFC); nula = classe padrão da categoria.</summary>
+    public IfcOverride? IfcOverride { get; set; }
 }
 
 public sealed class NeutralProperty

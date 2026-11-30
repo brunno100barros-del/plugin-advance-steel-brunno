@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 using Autodesk.AutoCAD.EditorInput;
@@ -24,29 +24,37 @@ public sealed class JointsMenuCommand
             "Barras redondas em X com esticador, gusset e chapa de base cortada no banzo. Clique os 2 cantos opostos (plano XY da UCS)."),
         ("Sistema antidobra (correntes de terça)", "PASB_ANTIDOBRA",
             "Agulhas entre as almas das terças, barras rígidas com cantoneiras parafusadas e tirantes diagonais. Selecione as terças de uma água e os pórticos A e B."),
+        ("Mão francesa (terça x banzo inferior)", "PASB_MAOFRANCESA",
+            "Cantoneira (ou perfil) parafusada na lateral da terça e numa chapa soldada no banzo inferior, de um ou dos dois lados da tesoura. Clique a terça e depois o banzo."),
     };
 
+    [CommandMethod("PASB", "PASB_MAOFRANCESA", CommandFlags.Modal)]
+    public void KneeBrace() => StartNative("PasbMaoFrancesa", "Mão francesa");
+
     [CommandMethod("PASB", "PASB_ANTIDOBRA", CommandFlags.Modal)]
-    public void SagRods()
+    public void SagRods() => StartNative("PasbAntidobra", "Sistema antidobra");
+
+    /// <summary>Confere unidade e registro das ligações nativas e cria a ligação pelo nome interno.</summary>
+    private static void StartNative(string internalName, string title)
     {
         AcDoc? doc = AcApp.DocumentManager.MdiActiveDocument;
         if (doc == null) return;
         Editor ed = doc.Editor;
         if (!string.Equals(doc.Database.Insunits.ToString(), "Millimeters", StringComparison.OrdinalIgnoreCase))
         {
-            ed.WriteMessage($"\nPASB: o sistema antidobra usa medidas em milímetros, mas o desenho está em \"{doc.Database.Insunits}\".\n");
+            ed.WriteMessage($"\nPASB: a ligação \"{title}\" usa medidas em milímetros, mas o desenho está em \"{doc.Database.Insunits}\".\n");
             return;
         }
         JointsState st = NativeJointsState();
         if (st == JointsState.Missing)
         {
-            ed.WriteMessage("\nPASB: a ligação antidobra precisa das ligações nativas do PASB, que não estão registradas neste computador.\n");
-            MessageBox.Show(NativeJointsWarning(st), "PASB — Sistema antidobra", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ed.WriteMessage($"\nPASB: a ligação \"{title}\" precisa das ligações nativas do PASB, que não estão registradas neste computador.\n");
+            MessageBox.Show(NativeJointsWarning(st), "PASB — " + title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (st == JointsState.Outdated)
-            MessageBox.Show(NativeJointsWarning(st), "PASB — Sistema antidobra", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        StartJoint(doc, "PasbAntidobra");
+            MessageBox.Show(NativeJointsWarning(st), "PASB — " + title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        StartJoint(doc, internalName);
     }
 
     private const string HandoffKey = "PASB_NEW_JOINT_HANDLES";   // igual a Pasb.Joints.JointHandoff.Key
@@ -78,19 +86,22 @@ public sealed class JointsMenuCommand
         if (AppDomain.CurrentDomain.GetData(HandoffKey) is not string data || data.Length == 0) return;
         AppDomain.CurrentDomain.SetData(HandoffKey, null);
         foreach (string h in data.Split('|'))
+            if (h.Length > 0 && OpenJointDialog(doc, h)) return;
+        doc.Editor.WriteMessage("\nPASB: ligação criada. Para ver as opções, clique com o botão direito numa peça dela > Editar ligação.\n");
+    }
+
+    /// <summary>Abre a janela de parâmetros da ligação (pelo handle da ligação). false = não achou a ligação no desenho.</summary>
+    private static bool OpenJointDialog(AcDoc doc, string jointHandle)
+    {
+        try
         {
-            if (h.Length == 0) continue;
-            try
-            {
-                if (!doc.Database.TryGetObjectId(new Autodesk.AutoCAD.DatabaseServices.Handle(Convert.ToInt64(h, 16)), out var id) || id.IsNull || id.IsErased) continue;
-                if (!id.ObjectClass.IsDerivedFrom(Autodesk.AutoCAD.Runtime.RXObject.GetClass(typeof(Autodesk.AutoCAD.DatabaseServices.Entity)))) continue;
-                doc.Editor.SetImpliedSelection(new[] { id });
-                doc.SendStringToExecute("_AstM4ChangeUserConstructionObject ", true, false, false);
-                return;
-            }
-            catch (System.Exception) { }
+            if (!doc.Database.TryGetObjectId(new Autodesk.AutoCAD.DatabaseServices.Handle(Convert.ToInt64(jointHandle, 16)), out var id) || id.IsNull || id.IsErased) return false;
+            if (!id.ObjectClass.IsDerivedFrom(Autodesk.AutoCAD.Runtime.RXObject.GetClass(typeof(Autodesk.AutoCAD.DatabaseServices.Entity)))) return false;
+            doc.Editor.SetImpliedSelection(new[] { id });
+            doc.SendStringToExecute("_AstM4ChangeUserConstructionObject ", true, false, false);
+            return true;
         }
-        doc.Editor.WriteMessage("\nPASB: ligação criada. Para ver as opções, dê duplo clique na caixa cinza.\n");
+        catch (System.Exception) { return false; }
     }
 
     [CommandMethod("PASB", "PASB_LIGACOES", CommandFlags.Modal)]
@@ -138,7 +149,7 @@ public sealed class JointsMenuCommand
     internal static string? NativeJointsWarning(JointsState st) => st switch
     {
         JointsState.Missing =>
-            "As ligações nativas do PASB (Contraventamento em X estilo steelXbim e Sistema antidobra) não estão registradas neste computador.\n\n" +
+            "As ligações nativas do PASB (Contraventamento em X estilo steelXbim, Sistema antidobra e Mão francesa) não estão registradas neste computador.\n\n" +
             "Para registrar: feche o Advance Steel e rode o instalador do PASB de novo (ele registra as ligações; o Windows pede permissão de administrador), " +
             "ou dê dois cliques em Registrar-Macros-PASB.cmd, no pacote .zip.",
         JointsState.Outdated =>
@@ -171,7 +182,7 @@ public sealed class JointsMenuCommand
             var status = new Label
             {
                 Location = new Point(12, 236), Size = new Size(330, 40),
-                Text = native ? "Ligações nativas: duplo clique na caixa cinza para editar."
+                Text = native ? "Para editar: botão direito numa peça da ligação > Editar ligação."
                               : "Macros nativas não registradas: rode Registrar-Macros-PASB.cmd com o Advance Steel fechado.",
                 ForeColor = native ? Color.FromArgb(40, 110, 60) : Color.FromArgb(170, 60, 30),
             };

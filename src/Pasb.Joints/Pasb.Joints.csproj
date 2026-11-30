@@ -22,6 +22,7 @@
   <ItemGroup>
     <Compile Include="..\Pasb.Connector\Bracing.cs" Link="Shared\Bracing.cs" />
     <Compile Include="..\Pasb.Connector\SagRods.cs" Link="Shared\SagRods.cs" />
+    <Compile Include="..\Pasb.Connector\KneeBrace.cs" Link="Shared\KneeBrace.cs" />
     <EmbeddedResource Include="Images\*.png" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
