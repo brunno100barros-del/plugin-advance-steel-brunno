@@ -274,5 +274,18 @@ Run("classe IFC do usuário: inválida ou de dado antigo é ignorada", () =>
     True(IfcOverride.FromBytes(ok.ToBytes()) == ok, "ida e volta em bytes (UTF-8)");
 });
 
+Run("classe IFC padrão (janela Classe IFC) = classe que o exportador grava sem escolha", () =>
+{
+    Extraction xd = DiagnosticImporter.Import(Run1, new[] { Plate, Bolt, Joint, Internal });
+    NeutralElement plate = xd.Elements[0];
+    True(IfcOverride.DefaultFor(plate.Category) == new IfcOverride("IfcPlate", "SHEET"), "chapa: " + plate.Category);
+    string s = IfcExporter.Export(xd, new ExportOptions(Geo: geo), out _);
+    True(Regex.IsMatch(s, @"=IFCPLATE\('[^']{22}',\$,'[^']*',\$,'[^']*',#\d+,#\d+,'C7',\.SHEET\.\);"), "IfcPlate SHEET no IFC");
+    True(IfcOverride.DefaultFor("beam") == new IfcOverride("IfcBeam", "BEAM"), "perfil");
+    True(IfcOverride.DefaultFor("special_part") == new IfcOverride("IfcBuildingElementProxy", "NOTDEFINED"), "peça especial");
+    True(IfcOverride.DefaultFor("weld") is null && IfcOverride.DefaultFor("joint") is null && IfcOverride.DefaultFor("bolts") is null, "não trocáveis");
+    True(IfcExporter.Overridable("special_part") && !IfcExporter.Overridable("weld"), "mesma regra do exportador");
+});
+
 Console.WriteLine($"{passed} passaram, {failed} falharam");
 return failed == 0 ? 0 : 1;

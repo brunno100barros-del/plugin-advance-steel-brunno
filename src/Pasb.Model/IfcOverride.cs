@@ -51,6 +51,21 @@ public sealed record IfcOverride(string IfcClass, string PredefinedType, string?
         ["IfcBuildingElementProxy"] = "Elemento genérico",
     };
 
+    /// <summary>Categorias (<see cref="Categories"/>) cuja classe IFC o usuário pode trocar: peças físicas (não ligações, soldas nem objetos internos).</summary>
+    public static bool Overridable(string category) => category is not ("joint" or "connection" or "joint_parameters" or "internal" or "weld");
+
+    /// <summary>
+    /// Classe e tipo com que o exportador grava a peça sem escolha do usuário (IfcExporter): perfil → IfcBeam BEAM,
+    /// chapa → IfcPlate SHEET, outras peças → IfcBuildingElementProxy NOTDEFINED. Sem descrição: o ObjectType é o tipo do
+    /// Advance Steel. Nulo para categorias que não podem ser trocadas (<see cref="Overridable"/>) e para parafusos/chumbadores.
+    /// </summary>
+    public static IfcOverride? DefaultFor(string category) => !Overridable(category) || category is "bolts" or "anchors" ? null : category switch
+    {
+        "beam" => new IfcOverride("IfcBeam", "BEAM"),
+        "plate" => new IfcOverride("IfcPlate", "SHEET"),
+        _ => new IfcOverride("IfcBuildingElementProxy", "NOTDEFINED"),
+    };
+
     /// <summary>Erro de validação, ou nulo quando a combinação é válida para o IFC4.</summary>
     public string? Validate()
     {

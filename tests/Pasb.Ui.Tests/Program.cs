@@ -218,6 +218,123 @@ internal static class Program
             True(ifc.Contains("IFCSITE(") && ifc.Contains("'Site'"), "nome do site");
         });
 
+        // ---------------------------------------------------------------- Classe IFC (PASB_CLASSE_IFC)
+        var beamDef = new IfcOverride("IfcBeam", "BEAM");
+        var plateDef = new IfcOverride("IfcPlate", "SHEET");
+        var laje = new IfcOverride("IfcSlab", "FLOOR", "LAJE STEELDECK");
+        Run("classe IFC: valores atuais = gravado, senão o padrão da exportação", () =>
+        {
+            var e = IfcClassEdit.FromParts(new[] { new IfcClassPart(null, beamDef), new IfcClassPart(null, beamDef) });
+            True(e.IfcClass == IfcField.Of("IfcBeam") && e.PredefinedType == IfcField.Of("BEAM") && e.ObjectType == IfcField.Of(null), "duas vigas no padrão");
+            var s = IfcClassEdit.FromParts(new[] { new IfcClassPart(laje, beamDef) });
+            True(s.IfcClass.Value == "IfcSlab" && s.PredefinedType.Value == "FLOOR" && s.ObjectType.Value == "LAJE STEELDECK", "gravado vence o padrão");
+        });
+        Run("classe IFC: valores diferentes viram VAR e VAR mantém o de cada peça", () =>
+        {
+            var parts = new[] { new IfcClassPart(laje, beamDef), new IfcClassPart(null, beamDef), new IfcClassPart(null, plateDef) };
+            var e = IfcClassEdit.FromParts(parts);
+            True(e.IfcClass.Varies && e.PredefinedType.Varies && e.ObjectType.Varies, "três VAR");
+            True(e.IfcClass.ToString() == "VAR", "texto VAR");
+            True(e.Validate(parts) is null, "tudo VAR é válido");
+            True(parts.All(p => e.StoredFor(p) == p.Stored), "tudo VAR não muda nada (padrão continua sem XData)");
+            // Só a descrição muda: cada peça mantém classe e tipo.
+            var ot = e with { ObjectType = IfcField.Of("Nível +3,00") };
+            True(ot.StoredFor(parts[0]) == new IfcOverride("IfcSlab", "FLOOR", "Nível +3,00"), "laje mantém classe");
+            True(ot.StoredFor(parts[2]) == new IfcOverride("IfcPlate", "SHEET", "Nível +3,00"), "chapa ganha descrição");
+            // Descrição vazia (não VAR) apaga as descrições.
+            var clear = e with { ObjectType = IfcField.Of(null) };
+            True(clear.StoredFor(parts[0]) == new IfcOverride("IfcSlab", "FLOOR"), "descrição apagada");
+        });
+        Run("classe IFC: igual ao padrão sem descrição não grava XData", () =>
+        {
+            var p = new IfcClassPart(laje, beamDef);
+            True(new IfcClassEdit(IfcField.Of("IfcBeam"), IfcField.Of("BEAM"), IfcField.Of(null)).StoredFor(p) is null, "volta ao padrão");
+            True(new IfcClassEdit(IfcField.Of("IfcBeam"), IfcField.Of("BEAM"), IfcField.Of("V1")).StoredFor(p) == new IfcOverride("IfcBeam", "BEAM", "V1"), "com descrição grava");
+        });
+        Run("classe IFC: tipo VAR inválido na classe nova é recusado com a contagem", () =>
+        {
+            var parts = new[] { new IfcClassPart(null, beamDef), new IfcClassPart(null, plateDef) };
+            string? err = new IfcClassEdit(IfcField.Of("IfcMember"), IfcField.Var, IfcField.Of(null)).Validate(parts);
+            True(err is not null && err.Contains("IfcMember") && err.Contains("de 2 peça(s)"), err ?? "sem erro");
+            string? ud = new IfcClassEdit(IfcField.Var, IfcField.Of("USERDEFINED"), IfcField.Var).Validate(parts);
+            True(ud is not null && ud.Contains("USERDEFINED"), "USERDEFINED sem descrição");
+        });
+        Run("classe IFC: tipos oferecidos com VAR", () =>
+        {
+            var mixed = new[] { new IfcClassPart(null, beamDef), new IfcClassPart(laje, beamDef) };
+            True(IfcClassDialog.TypeItems(null, mixed).SequenceEqual(new[] { "VAR", "USERDEFINED", "NOTDEFINED" }), string.Join(",", IfcClassDialog.TypeItems(null, mixed)));
+            var purlins = new[] { new IfcClassPart(new IfcOverride("IfcMember", "PURLIN"), beamDef), new IfcClassPart(new IfcOverride("IfcMember", "BRACE"), beamDef) };
+            True(IfcClassDialog.TypeItems("IfcMember", purlins)[0] == "VAR", "tipos diferentes válidos na classe: VAR");
+            True(IfcClassDialog.TypeItems("IfcSlab", purlins)[0] == "FLOOR", "tipos que não existem na classe: sem VAR");
+            True(IfcClassDialog.TypeItems("IfcBeam", new[] { new IfcClassPart(null, beamDef) })[0] == "BEAM", "um tipo só: sem VAR");
+        });
+        Run("janela Classe IFC abre com os valores atuais da peça", () =>
+        {
+            using var d = new IfcClassDialog(new[] { new IfcClassPart(laje, beamDef) });
+            True(d.ClassText.StartsWith("IfcSlab", StringComparison.Ordinal) && d.TypeText == "FLOOR" && d.GetObjectTypeText() == "LAJE STEELDECK",
+                 $"{d.ClassText} / {d.TypeText} / {d.GetObjectTypeText()}");
+            using var p = new IfcClassDialog(new[] { new IfcClassPart(null, plateDef) });
+            True(p.ClassText.StartsWith("IfcPlate", StringComparison.Ordinal) && p.TypeText == "SHEET" && p.GetObjectTypeText() == "", "chapa no padrão");
+            True(IfcClassDialog.StateText(new[] { new IfcClassPart(null, plateDef) }).Contains("Padrão da exportação: IfcPlate.SHEET"), "resumo");
+        });
+        Run("janela Classe IFC: seleção mista mostra VAR e aplicar mantém cada peça", () =>
+        {
+            var parts = new[] { new IfcClassPart(laje, beamDef), new IfcClassPart(null, plateDef) };
+            using var d = new IfcClassDialog(parts);
+            True(d.ClassText.StartsWith("VAR", StringComparison.Ordinal) && d.TypeText == "VAR" && d.GetObjectTypeText() == "VAR", $"{d.ClassText} / {d.TypeText} / {d.GetObjectTypeText()}");
+            True(d.TryApply() && d.Result is { } r && r.IfcClass.Varies && r.PredefinedType.Varies && r.ObjectType.Varies, "tudo VAR");
+            True(parts.All(p => d.Result!.StoredFor(p) == p.Stored), "nada muda");
+            // Atalho "Laje" com descrição VAR: classe e tipo para todas, descrição de cada uma.
+            d.ChooseForTest("IfcSlab", "FLOOR");
+            True(d.TryApply() && d.Result!.StoredFor(parts[1]) == new IfcOverride("IfcSlab", "FLOOR") && d.Result.StoredFor(parts[0]) == laje, "laje para as duas");
+            d.SetObjectTypeText("");
+            True(d.TryApply() && d.Result!.ObjectType == IfcField.Of(null), "descrição apagada para todas");
+        });
+        Run("lista de peças alteradas: ordem, voltar ao padrão e selecionar", () =>
+        {
+            var store = new System.Collections.Generic.List<IfcClassListRow>
+            {
+                new("1F0", "StraightBeam", "W200X15", laje),
+                new("A2", "StraightBeam", "W200X15", laje),
+                new("3C", "Plate", "Chapa 6,3 mm", new IfcOverride("IfcMember", "PURLIN")),
+            };
+            var resetCalls = new System.Collections.Generic.List<string>();
+            using var d = new IfcClassListDialog(() => store.ToList(), hs =>
+            {
+                resetCalls.AddRange(hs); store.RemoveAll(r => hs.Contains(r.Handle)); return $"{hs.Count} peça(s) de volta ao padrão";
+            });
+            // A ListView só guarda seleção com a janela criada (fora da tela).
+            d.StartPosition = FormStartPosition.Manual; d.Location = new System.Drawing.Point(-3000, -3000); d.ShowInTaskbar = false; d.Show(); Application.DoEvents();
+            True(d.Rows.Select(r => r.Handle).SequenceEqual(new[] { "3C", "A2", "1F0" }), "ordem: classe, depois handle numérico: " + string.Join(",", d.Rows.Select(r => r.Handle)));
+            True(d.StatusText.Contains("2 IfcSlab.FLOOR") && d.StatusText.Contains("1 IfcMember.PURLIN"), d.StatusText);
+            d.SelectRows("A2", "3C");
+            d.ResetSelectedForTest();
+            True(resetCalls.OrderBy(h => h).SequenceEqual(new[] { "3C", "A2" }) && d.Rows.Count == 1 && d.StatusText.StartsWith("2 peça(s) de volta", StringComparison.Ordinal), d.StatusText);
+            d.SelectRows("1F0");
+            d.ChooseForTest();
+            True(d.Action == IfcClassListAction.Select && d.SelectedHandles.SequenceEqual(new[] { "1F0" }), "selecionar no desenho");
+            True(IfcClassListRow.Summary(Array.Empty<IfcClassListRow>()).StartsWith("Nenhuma", StringComparison.Ordinal), "lista vazia");
+        });
+
+        // Opcional: imagens das janelas Classe IFC (PASB_SCREENSHOT_IFC=pasta).
+        if (Environment.GetEnvironmentVariable("PASB_SCREENSHOT_IFC") is { Length: > 0 } dir)
+        {
+            void Shot(Form f, string name)
+            {
+                f.StartPosition = FormStartPosition.Manual; f.Location = new System.Drawing.Point(-3000, -3000); f.ShowInTaskbar = false;
+                f.Show(); Application.DoEvents();
+                using var bmp = new System.Drawing.Bitmap(f.Width, f.Height);
+                f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
+                bmp.Save(Path.Combine(dir, name), System.Drawing.Imaging.ImageFormat.Png);
+                f.Close();
+            }
+            using (var d = new IfcClassDialog(new[] { new IfcClassPart(laje, beamDef), new IfcClassPart(null, plateDef) }, "0.15.4")) Shot(d, "classe-ifc-var.png");
+            using (var d = new IfcClassDialog(new[] { new IfcClassPart(laje, beamDef) }, "0.15.4")) Shot(d, "classe-ifc-uma.png");
+            var shotRows = new[] { new IfcClassListRow("1F0", "StraightBeam", "W200X15", laje), new IfcClassListRow("3C", "Plate", "Chapa 6,3 mm", new IfcOverride("IfcMember", "PURLIN")) };
+            using (var d = new IfcClassListDialog(() => shotRows, _ => "", "0.15.4")) Shot(d, "classe-ifc-lista.png");
+            Console.WriteLine("imagens: " + dir);
+        }
+
         // Opcional: imagem da janela para conferência visual (PASB_SCREENSHOT=caminho.png).
         if (Environment.GetEnvironmentVariable("PASB_SCREENSHOT") is { Length: > 0 } shot)
         {
