@@ -28,8 +28,8 @@ As entradas da ligação são 2 pontos do usuário (um em cada clique) e as viga
 | Aba | Parâmetros |
 |---|---|
 | 1 - Geral | Diagonais (X, só a 1, só a 2); posição do esticador: % da diagonal ou mm do clique, até a ponta ou o centro, a partir do 1º ou do 2º clique (padrão: ponta a 300 mm do 1º clique) |
-| 2 - Chapa de base | a0 criar, a1 comprimento, a2 largura, a3 espessura, a4 centro a partir do clique (só com o parafuso no modo c1), a8 topo abaixo do clique, material (catálogo) |
-| 3 - Gusset | b1 comprimento, b2 largura, b3 espessura, b4 recuo do clique, b7 barra apoiada |
+| 2 - Chapa de base | a0 criar; alinhamento (viga de apoio ou diagonal); tamanho **automático** (padrão: cobre o gusset e segue o ângulo da diagonal, de 10 em 10 mm, mínimo 100) ou manual (a1 comprimento, a2 largura); a3 espessura; a8 topo abaixo do clique; chanfros a4 (canto do clique), a5, **a6 (canto oposto ao clique, padrão 50 mm, como o SteelX)**, a7, limitados para não chegar a menos de 1,5 × diâmetro do furo; centro a partir do clique (só na diagonal com parafuso c1); material (catálogo) |
+| 3 - Gusset | b1 comprimento, b2 largura, b3 espessura, b4 recuo do clique, b7 barra apoiada, b10 chanfro da ponta do lado do clique (padrão 10 mm), b11 chanfro da outra ponta |
 | 4 - Parafuso | criar; norma, classe, diâmetro e conjunto (seletor de parafuso do Advance Steel); posição (no centro do gusset e da chapa de base, padrão; ou c1 distância à ponta do gusset), c2 deslocamento ao longo da diagonal, c3 deslocamento na largura do gusset |
 | 5 - Barras | perfis e materiais **do catálogo** da barra, da barra roscada e das talas; d2 comprimento da rosca, d3 rosca dentro do esticador, e0 talas, e1 comprimento das talas |
 | 6 - Esticador | cantoneira e material (catálogo), f1 rotação, f3 comprimento, f4/f5/f6 chapa de topo, f8 recuo da chapa de topo |

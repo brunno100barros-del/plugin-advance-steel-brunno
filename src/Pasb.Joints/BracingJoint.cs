@@ -183,16 +183,17 @@ public sealed class BracingJoint : IRule
 
         int bp = b.BuildRulePage(Ids.PageBase, -1, dll, "pasb_cv_base.png");
         Check(bp, "a0 - Criar chapa de base", nameof(BracingParams.BasePlate));
-        Choice(bp, "Alinhamento", nameof(BracingParams.BaseAlignment), "Na viga de apoio (canto no clique)", "Na diagonal (centrada)");
-        Num(bp, "a1 - Comprimento (X da viga)", nameof(BracingParams.BaseLength));
-        Num(bp, "a2 - Largura (Y)", nameof(BracingParams.BaseWidth));
+        Choice(bp, "Alinhamento", nameof(BracingParams.BaseAlignment), "Na viga de apoio", "Na diagonal");
+        Choice(bp, "Tamanho", nameof(BracingParams.BaseSizeMode), "Automático (cobre o gusset, segue o ângulo)", "Manual (a1 x a2)");
+        Num(bp, "a1 - Comprimento (só no tamanho manual)", nameof(BracingParams.BaseLength));
+        Num(bp, "a2 - Largura (só no tamanho manual)", nameof(BracingParams.BaseWidth));
         Num(bp, "a3 - Espessura", nameof(BracingParams.BaseThickness));
         Num(bp, "a8 - Topo abaixo do clique", nameof(BracingParams.BaseTopBelowClick));
         Num(bp, "a4 - Chanfro no canto do clique", nameof(BracingParams.BaseChamferClick));
         Num(bp, "a5 - Chanfro canto 2", nameof(BracingParams.BaseChamfer2));
-        Num(bp, "a6 - Chanfro canto 3", nameof(BracingParams.BaseChamfer3));
+        Num(bp, "a6 - Chanfro canto oposto ao clique (padrão 50)", nameof(BracingParams.BaseChamfer3));
         Num(bp, "a7 - Chanfro canto 4", nameof(BracingParams.BaseChamfer4));
-        Num(bp, "Centro a partir do clique (só na diagonal, parafuso no modo c1)", nameof(BracingParams.BaseCenterFromPoint));
+        Num(bp, "Centro a partir do clique (na diagonal, parafuso c1)", nameof(BracingParams.BaseCenterFromPoint));
         Material(bp, "Material das chapas", nameof(BracingParams.PlateMaterial));
 
         int gp = b.BuildRulePage(Ids.PageGusset, -1, dll, "pasb_cv_gusset.png");
@@ -201,14 +202,14 @@ public sealed class BracingJoint : IRule
         Num(gp, "b3 - Espessura", nameof(BracingParams.GussetThickness));
         Num(gp, "b4 - Recuo do clique ao gusset", nameof(BracingParams.GussetSetback));
         Num(gp, "b7 - Barra apoiada (solda barra x gusset)", nameof(BracingParams.RodBearingOnGusset));
-        Num(gp, "b10 - Chanfro da ponta (lado do clique)", nameof(BracingParams.GussetEndChamfer));
+        Num(gp, "b10 - Chanfro da ponta, lado do clique (padrão 10)", nameof(BracingParams.GussetEndChamfer));
         Num(gp, "b11 - Chanfro da outra ponta", nameof(BracingParams.GussetFarChamfer));
 
         int bo = b.BuildRulePage(Ids.PageBolt, -1, dll, "pasb_cv_parafuso.png");
         Check(bo, "Criar parafuso (gusset x chapa de base)", nameof(BracingParams.Bolt));
         b.AddBoltSelector(bo, "Parafuso", nameof(BracingParams.BoltStandard), nameof(BracingParams.BoltGrade), nameof(BracingParams.BoltDiameter), nameof(BracingParams.BoltSet));
         Choice(bo, "Posição do parafuso", nameof(BracingParams.BoltPlacement), "No centro do gusset e da chapa de base", "c1 a partir da ponta do gusset");
-        Num(bo, "c1 - Parafuso até a ponta do gusset (só no modo c1)", nameof(BracingParams.BoltFromGussetStart));
+        Num(bo, "c1 - Até a ponta do gusset (só no modo c1)", nameof(BracingParams.BoltFromGussetStart));
         Num(bo, "c2 - Deslocar ao longo da diagonal (+ para o painel)", nameof(BracingParams.BoltOffsetAlong));
         Num(bo, "c3 - Deslocar na largura do gusset", nameof(BracingParams.BoltOffsetAcross));
 
