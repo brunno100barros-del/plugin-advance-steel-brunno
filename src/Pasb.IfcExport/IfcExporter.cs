@@ -493,7 +493,7 @@ public static class IfcExporter
     // ------------------------------------------------------------------ utilidades
 
     /// <summary>Categorias cuja classe IFC o usuário pode trocar: peças físicas (não ligações, soldas nem objetos internos).</summary>
-    internal static bool Overridable(string category) => category is not ("joint" or "connection" or "joint_parameters" or "internal" or "weld");
+    internal static bool Overridable(string category) => IfcOverride.Overridable(category);
 
     private static string IfcClassOf(string category) => category switch
     {

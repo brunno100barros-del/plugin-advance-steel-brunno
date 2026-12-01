@@ -57,7 +57,9 @@ internal static class PasbRibbon
             Large("Importar\nIFC", "PASB_IMPORTAR_IFC", "IMP", false,
             "Importa qualquer IFC como sólidos (plotam) ou malhas (leves), com níveis, cores por nível, layers e blocos."),
             Large("Classe\nIFC", "PASB_CLASSE_IFC", "CLS", false,
-            "Define a classe IFC das peças selecionadas (ex.: perfis de laje → IfcSlab FLOOR). Vale na exportação IFC.")));
+            "Define a classe IFC das peças selecionadas (ex.: perfis de laje → IfcSlab FLOOR). A janela abre com a classe atual; VAR = valores diferentes. Vale na exportação IFC."),
+            Large("Peças com\nclasse IFC", "PASB_CLASSE_IFC_LISTA", "LST", false,
+            "Lista as peças do desenho com classe IFC alterada pelo PASB: selecione para aproximar no desenho ou voltar ao padrão.")));
         tab.Panels.Add(Panel("Ligações",
             Large("Menu de\nligações", "PASB_LIGACOES", "LIG", false,
                 "Lista as ligações do PASB (contraventamento em X, sistema antidobra...) com uma descrição de cada uma. Escolha e clique Criar."),
