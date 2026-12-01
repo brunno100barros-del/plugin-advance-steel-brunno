@@ -56,9 +56,9 @@ public sealed class BracingJoint : IRule
         catch (Exception) { }
 
         AsPoint a = ui.AcquirePoint(false, new AsPoint(0, 0, 0), true, true, Ids.PromptCorner1, out eUIErrorCodes err);
-        if (err != eUIErrorCodes.kUINormal || a == null) { Log($"--- 1º ponto não escolhido ({err})"); return; }
+        if (err != eUIErrorCodes.kUINormal || a == null) { Log($"--- 1º ponto não escolhido ({err})"); throw new QueryCancelledException("1º ponto"); }
         AsPoint b = ui.AcquirePoint(true, a, true, true, Ids.PromptCorner2, out err);
-        if (err != eUIErrorCodes.kUINormal || b == null) { Log($"--- 2º ponto não escolhido ({err})"); return; }
+        if (err != eUIErrorCodes.kUINormal || b == null) { Log($"--- 2º ponto não escolhido ({err})"); throw new QueryCancelledException("2º ponto"); }
 
         var supports = new List<FilerObject>();
         try

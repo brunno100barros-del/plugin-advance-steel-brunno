@@ -51,9 +51,9 @@ public sealed class KneeBraceJoint : IRule
     {
         _p = LoadLastSettings();
         Beam? purlin = Pick(ui, KneeIds.PromptPurlin);
-        if (purlin == null) { Log("--- seleção cancelada na terça"); return; }
+        if (purlin == null) { Log("--- seleção cancelada na terça"); throw new QueryCancelledException("terça"); }
         Beam? chord = Pick(ui, KneeIds.PromptChord);
-        if (chord == null || chord.Handle == purlin.Handle) { Log("--- seleção cancelada no banzo"); return; }
+        if (chord == null || chord.Handle == purlin.Handle) { Log("--- seleção cancelada no banzo"); throw new QueryCancelledException("banzo"); }
         Log($"--- nova ligação: terça {purlin.Handle}, banzo {chord.Handle}");
         if (DatabaseManager.Open(JointId) is IJoint jnt)
             jnt.SetInputObjects(new List<FilerObject> { purlin, chord }, new[] { 1, 1 });

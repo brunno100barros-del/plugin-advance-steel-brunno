@@ -55,11 +55,11 @@ public sealed class SagRodJoint : IRule
         _p = LoadLastSettings();
         // 1º banzo (pórtico A), 2º banzo (pórtico B), depois as terças entre eles.
         Beam? a = Pick(ui, SagIds.PromptFrameA);
-        if (a == null) { Log("--- seleção cancelada no 1º banzo"); return; }
+        if (a == null) { Log("--- seleção cancelada no 1º banzo"); throw new QueryCancelledException("1º banzo"); }
         Beam? b = Pick(ui, SagIds.PromptFrameB);
-        if (b == null || b.Handle == a.Handle) { Log("--- seleção cancelada no 2º banzo"); return; }
+        if (b == null || b.Handle == a.Handle) { Log("--- seleção cancelada no 2º banzo"); throw new QueryCancelledException("2º banzo"); }
         var purlins = Select(ui, SagIds.PromptPurlins).Where(t => t.Handle != a.Handle && t.Handle != b.Handle).ToList();
-        if (purlins.Count < 2) { Log($"--- seleção cancelada: {purlins.Count} terça(s)"); return; }
+        if (purlins.Count < 2) { Log($"--- seleção cancelada: {purlins.Count} terça(s)"); throw new QueryCancelledException("terças"); }
 
         _frames = 2;
         var inputs = new List<FilerObject> { a, b };
