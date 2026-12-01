@@ -116,7 +116,10 @@ public sealed class BracingDialog : Form
         Num(c1, "Comprimento", () => p.BoltLength, v => p.BoltLength = v);
         Text_(c1, "Norma", () => p.BoltStandard, v => p.BoltStandard = v);
         Text_(c1, "Classe", () => p.BoltGrade, v => p.BoltGrade = v);
+        Choice(c1, "Posição do parafuso", new[] { "No centro do gusset e da chapa de base", "Distância ao início do gusset" }, () => (int)p.BoltPlacement, v => p.BoltPlacement = (BoltPlacement)v);
         Num(c1, "Distância ao início do gusset", () => p.BoltFromGussetStart, v => p.BoltFromGussetStart = v);
+        Num(c1, "Deslocar ao longo (+ para o painel)", () => p.BoltOffsetAlong, v => p.BoltOffsetAlong = v);
+        Num(c1, "Deslocar na largura", () => p.BoltOffsetAcross, v => p.BoltOffsetAcross = v);
 
         Section(c2, "Esticador");
         Choice(c2, "Posição medida em", new[] { "% da diagonal (até o centro)", "mm a partir do ponto clicado" }, () => (int)p.TurnbuckleMode, v => p.TurnbuckleMode = (TurnbucklePositionMode)v);

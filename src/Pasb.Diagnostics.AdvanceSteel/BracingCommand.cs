@@ -222,7 +222,8 @@ public sealed class BracingCommand
         var plane = new AsPlane(P(part.Polygon[0]), Vec(part.Normal));
         var plate = new Plate(plane, part.Polygon.Select(P).ToArray(), part.Thickness);
         plate.WriteToDb();
-        plate.Portioning = 1;            // chapa do lado -normal do plano (como no exemplo analisado)
+        plate.Thickness = part.Thickness;
+        plate.Portioning = 1;           // chapa do lado -normal do plano (como no exemplo analisado)
         plate.Material = part.Material;
         plate.Role = part.Role;
         return plate;

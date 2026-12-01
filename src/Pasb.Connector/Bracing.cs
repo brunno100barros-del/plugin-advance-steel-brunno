@@ -23,6 +23,8 @@ public readonly record struct V3(double X, double Y, double Z)
 public enum BracingDiagonals { X, Diagonal1, Diagonal2 }
 public enum TurnbucklePositionMode { Percent, FromCorner1 }
 public enum BasePlateAlignment { SupportCorner, Diagonal }
+/// <summary>Centered: parafuso no centro do gusset e a chapa de base centrada nele. FromGussetStart: c1 a partir da ponta do gusset (antigo).</summary>
+public enum BoltPlacement { Centered, FromGussetStart }
 /// <summary>Em modo mm: a distância vai do ponto clicado até a ponta mais próxima do esticador ou até o centro dele.</summary>
 public enum TurnbuckleReference { NearEnd, Center }
 
@@ -80,6 +82,12 @@ public sealed class BracingParams
     public string BoltSet { get; set; } = "NaW";
     /// <summary>Parafuso medido do início do gusset (lado do ponto).</summary>
     public double BoltFromGussetStart { get; set; } = 30;
+    /// <summary>Centered (padrão): parafuso no centro do gusset e chapa de base centrada no mesmo ponto.</summary>
+    public BoltPlacement BoltPlacement { get; set; } = BoltPlacement.Centered;
+    /// <summary>Desloca o parafuso ao longo da diagonal (+ = para dentro do painel), a partir da posição de BoltPlacement.</summary>
+    public double BoltOffsetAlong { get; set; } = 0;
+    /// <summary>Desloca o parafuso na largura do gusset (+ = para a esquerda de quem olha do canto para o painel).</summary>
+    public double BoltOffsetAcross { get; set; } = 0;
 
     // Esticador
     public TurnbucklePositionMode TurnbuckleMode { get; set; } = TurnbucklePositionMode.FromCorner1;
@@ -196,6 +204,12 @@ public static class BracingGeometry
         if (p.Bolt) { Pos(p.BoltDiameter, "Diâmetro do parafuso"); Pos(p.BoltLength, "Comprimento do parafuso"); if (!p.BasePlate) e.Add("O parafuso liga o gusset à chapa de base: ligue a chapa de base ou desligue o parafuso."); }
         if (p.NutsAndWashers) { Pos(p.NutAcrossFlats, "Porca (entre faces)"); Pos(p.NutHeight, "Altura da porca"); Pos(p.WasherOuterDiameter, "Diâmetro externo da arruela"); Pos(p.WasherThickness, "Espessura da arruela"); if (p.WasherInnerDiameter >= p.WasherOuterDiameter) e.Add("Diâmetro interno da arruela deve ser menor que o externo."); }
         if (p.RodBearingOnGusset > p.GussetLength) e.Add("O apoio da barra não pode ser maior que o comprimento do gusset.");
+        if (p.Bolt && p.BasePlate)
+        {
+            double sb = BoltFromGussetStartOf(p), r = p.BoltDiameter / 2;
+            if (sb - r < 0 || sb + r > p.GussetLength) e.Add($"O parafuso sai do comprimento do gusset (centro a {sb:0.#} mm da ponta, gusset de {p.GussetLength:0.#} mm). Ajuste o deslocamento ao longo.");
+            if (Math.Abs(p.BoltOffsetAcross) + r > p.GussetWidth / 2) e.Add($"O parafuso sai da largura do gusset (deslocamento lateral {p.BoltOffsetAcross:0.#} mm, meia largura {p.GussetWidth / 2:0.#} mm).");
+        }
         if (p.EndPlateInset * 2 >= p.CleatLength) e.Add("O recuo das chapas de topo é grande demais para a cantoneira.");
         if (p.ThreadPenetration >= p.ThreadLength) e.Add("A penetração da rosca deve ser menor que o comprimento da rosca.");
         if (p.CleatLength / 2 - p.EndPlateInset - p.ThreadPenetration < 1) e.Add("As roscas se tocam dentro do esticador: diminua a penetração ou aumente a cantoneira.");
@@ -211,6 +225,10 @@ public static class BracingGeometry
         }
         return e;
     }
+
+    /// <summary>Parafuso medido da ponta do gusset (lado do clique), já com o deslocamento ao longo.</summary>
+    public static double BoltFromGussetStartOf(BracingParams p) =>
+        (p.BoltPlacement == BoltPlacement.Centered ? p.GussetLength / 2 : p.BoltFromGussetStart) + p.BoltOffsetAlong;
 
     /// <summary>Centro do esticador ao longo da diagonal (mm a partir do canto 1).</summary>
     public static double Center(BracingParams p, double length)
@@ -390,13 +408,16 @@ public static class BracingGeometry
                 if (Collides(sp, gussetBottom, gussetTop)) Clip(gussetPart, sp, PanelSide(sp, uIn));
             int gusset = Add(gussetPart);
 
+            // Com o parafuso centrado, a chapa de base fica centrada no centro do gusset (o parafuso cai no centro das duas).
+            bool centered = p.BoltPlacement == BoltPlacement.Centered;
+            V3 gussetCenter = At(S(p.GussetSetback + p.GussetLength / 2), 0, baseTop);
             int? basePl = null;
             if (p.BasePlate)
             {
                 BracingPart bpPart;
                 if (p.BaseAlignment == BasePlateAlignment.Diagonal)
                 {
-                    double bc = S(p.BaseCenterFromPoint);
+                    double bc = S(centered ? p.GussetSetback + p.GussetLength / 2 : p.BaseCenterFromPoint);
                     bpPart = Rect(BracingPartKind.BasePlate, diag, "Chapa de base", p.PlateMaterial, At(bc - p.BaseLength / 2), At(bc + p.BaseLength / 2), u, n, p.BaseWidth, baseTop, p.BaseThickness, centered: true);
                 }
                 else
@@ -407,7 +428,8 @@ public static class BracingGeometry
                     V3 ax = prim != null ? new V3(prim.Dir.X, prim.Dir.Y, 0).Unit : new V3(1, 0, 0);
                     V3 ay = V3.Cross(zA, ax);
                     V3 X = ax * (V3.Dot(uIn, ax) >= 0 ? 1 : -1), Y = ay * (V3.Dot(uIn, ay) >= 0 ? 1 : -1);
-                    V3 c0 = new(corner.X, corner.Y, baseTop);
+                    // Canto no clique; centrada: o canto "do clique" recua para o centro da chapa cair no centro do gusset.
+                    V3 c0 = centered ? gussetCenter - X * (p.BaseLength / 2) - Y * (p.BaseWidth / 2) : new V3(corner.X, corner.Y, baseTop);
                     V3[] poly = { c0, c0 + X * p.BaseLength, c0 + X * p.BaseLength + Y * p.BaseWidth, c0 + Y * p.BaseWidth };
                     if (V3.Cross(X, Y).Z < 0) Array.Reverse(poly, 1, 3);   // sempre anti-horário visto de cima
                     bpPart = new BracingPart
@@ -436,7 +458,7 @@ public static class BracingGeometry
                     });
             }
             if (p.Bolt && basePl is int bp)
-                Add(new BracingPart { Kind = BracingPartKind.Bolt, Diagonal = diag, Role = "Parafuso", Origin = At(S(p.GussetSetback + p.BoltFromGussetStart), 0, gussetTop), Normal = zA, Axis = u, Size = p.BoltDiameter, Length = p.BoltLength, Connects = new[] { gusset, bp } });
+                Add(new BracingPart { Kind = BracingPartKind.Bolt, Diagonal = diag, Role = "Parafuso", Origin = At(S(p.GussetSetback + BoltFromGussetStartOf(p)), p.BoltOffsetAcross * (end == 1 ? 1 : -1), gussetTop), Normal = zA, Axis = u, Size = p.BoltDiameter, Length = p.BoltLength, Connects = new[] { gusset, bp } });
         }
 
         // Barras: lisa 1 → roscada 1 → (esticador) → roscada 2 → lisa 2

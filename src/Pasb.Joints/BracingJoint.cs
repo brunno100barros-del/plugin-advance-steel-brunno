@@ -40,6 +40,8 @@ public sealed class BracingJoint : IRule
     private BracingParams _p = new();
     // UCS em que o contraventamento foi lançado (o plano XY dela é o plano do contraventamento).
     private V3 _ucsO = new(0, 0, 0), _ucsX = new(1, 0, 0), _ucsY = new(0, 1, 0), _ucsZ = new(0, 0, 1);
+    // Os 2 cliques (WCS), gravados com a ligação: na janela de edição o AS recalcula sem os pontos de entrada.
+    private V3? _pt1, _pt2;
 
     public ObjectId JointId { get; set; } = null!;
 
@@ -76,6 +78,7 @@ public sealed class BracingJoint : IRule
             supports.AddRange(FindSupports(V(a), V(b)));
             Log($"vigas de apoio achadas sob os cantos: {supports.Count}");
         }
+        _pt1 = V(a); _pt2 = V(b);
         var p1 = new UserDefinedPoint(a); p1.WriteToDb();
         var p2 = new UserDefinedPoint(b); p2.WriteToDb();
         var inputs = new List<FilerObject> { p1, p2 };
@@ -143,6 +146,7 @@ public sealed class BracingJoint : IRule
         filer.WriteVersion(1);
         ParamFiler<BracingParams>.Write(filer, _p);
         WriteV(filer, "UcsO", _ucsO); WriteV(filer, "UcsX", _ucsX); WriteV(filer, "UcsY", _ucsY); WriteV(filer, "UcsZ", _ucsZ);
+        if (_pt1 is V3 a && _pt2 is V3 b) { WriteV(filer, "Pt1", a); WriteV(filer, "Pt2", b); }
     }
 
     public void Load(IFiler filer)
@@ -150,6 +154,9 @@ public sealed class BracingJoint : IRule
         filer.ReadVersion();
         _p = ParamFiler<BracingParams>.Read(filer);
         _ucsO = ReadV(filer, "UcsO", _ucsO); _ucsX = ReadV(filer, "UcsX", _ucsX); _ucsY = ReadV(filer, "UcsY", _ucsY); _ucsZ = ReadV(filer, "UcsZ", _ucsZ);
+        var nan = new V3(double.NaN, double.NaN, double.NaN);
+        V3 r1 = ReadV(filer, "Pt1", nan), r2 = ReadV(filer, "Pt2", nan);
+        if (!double.IsNaN(r1.X) && !double.IsNaN(r2.X)) { _pt1 = r1; _pt2 = r2; }
     }
 
     private static void WriteV(IFiler f, string name, V3 v) { f.WriteItem(v.X, name + "_x"); f.WriteItem(v.Y, name + "_y"); f.WriteItem(v.Z, name + "_z"); }
@@ -192,7 +199,7 @@ public sealed class BracingJoint : IRule
         Num(bp, "a5 - Chanfro canto 2", nameof(BracingParams.BaseChamfer2));
         Num(bp, "a6 - Chanfro canto 3", nameof(BracingParams.BaseChamfer3));
         Num(bp, "a7 - Chanfro canto 4", nameof(BracingParams.BaseChamfer4));
-        Num(bp, "Centro a partir do clique (só na diagonal)", nameof(BracingParams.BaseCenterFromPoint));
+        Num(bp, "Centro a partir do clique (só na diagonal, parafuso no modo c1)", nameof(BracingParams.BaseCenterFromPoint));
         Material(bp, "Material das chapas", nameof(BracingParams.PlateMaterial));
 
         int gp = b.BuildRulePage(Ids.PageGusset, -1, dll, "pasb_cv_gusset.png");
@@ -207,7 +214,10 @@ public sealed class BracingJoint : IRule
         int bo = b.BuildRulePage(Ids.PageBolt, -1, dll, "pasb_cv_parafuso.png");
         Check(bo, "Criar parafuso (gusset x chapa de base)", nameof(BracingParams.Bolt));
         b.AddBoltSelector(bo, "Parafuso", nameof(BracingParams.BoltStandard), nameof(BracingParams.BoltGrade), nameof(BracingParams.BoltDiameter), nameof(BracingParams.BoltSet));
-        Num(bo, "c1 - Parafuso até a ponta do gusset", nameof(BracingParams.BoltFromGussetStart));
+        Choice(bo, "Posição do parafuso", nameof(BracingParams.BoltPlacement), "No centro do gusset e da chapa de base", "c1 a partir da ponta do gusset");
+        Num(bo, "c1 - Parafuso até a ponta do gusset (só no modo c1)", nameof(BracingParams.BoltFromGussetStart));
+        Num(bo, "c2 - Deslocar ao longo da diagonal (+ para o painel)", nameof(BracingParams.BoltOffsetAlong));
+        Num(bo, "c3 - Deslocar na largura do gusset", nameof(BracingParams.BoltOffsetAcross));
 
         int r = b.BuildRulePage(Ids.PageRods, -1, dll, "pasb_cv_barras.png");
         Profile(r, "Perfil da barra", nameof(BracingParams.RodProfile));
@@ -262,9 +272,11 @@ public sealed class BracingJoint : IRule
         {
             List<FilerObject> inputs = jnt.InputObjects.ToList();
             List<UserDefinedPoint> pts = inputs.OfType<UserDefinedPoint>().ToList();
-            if (pts.Count >= 2)
+            if (pts.Count >= 2) { _pt1 = V(pts[0].Point); _pt2 = V(pts[1].Point); }
+            else if (_pt1 != null) Log($"pontos de entrada ausentes ({inputs.Count} entrada(s)): usando os pontos gravados na ligação");
+            if (_pt1 is V3 w1 && _pt2 is V3 w2)
             {
-                V3 p1 = ToLocal(V(pts[0].Point)), p2 = ToLocal(V(pts[1].Point));
+                V3 p1 = ToLocal(w1), p2 = ToLocal(w2);
                 var beams = inputs.OfType<Beam>().ToList();
                 Log($"--- recalculando: pontos {p1} {p2}, vigas de apoio: {beams.Count}");
                 var strips = new List<SupportStrip>();
@@ -443,6 +455,7 @@ public sealed class BracingJoint : IRule
         var plane = new AsPlane(P(part.Polygon[0]), Vec(part.Normal));
         var plate = new Plate(plane, part.Polygon.Select(P).ToArray(), part.Thickness);
         plate.WriteToDb();
+        plate.Thickness = part.Thickness;   // o construtor nem sempre aplica a espessura pedida
         plate.Portioning = 1;
         if (part.Material.Length > 0) plate.Material = part.Material;
         plate.Role = part.Role;
