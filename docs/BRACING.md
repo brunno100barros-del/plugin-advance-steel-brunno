@@ -28,9 +28,9 @@ As entradas da ligação são 2 pontos do usuário (um em cada clique) e as viga
 | Aba | Parâmetros |
 |---|---|
 | 1 - Geral | Diagonais (X, só a 1, só a 2); posição do esticador: % da diagonal ou mm do clique, até a ponta ou o centro, a partir do 1º ou do 2º clique (padrão: ponta a 300 mm do 1º clique) |
-| 2 - Chapa de base | a0 criar, a1 comprimento, a2 largura, a3 espessura, a4 centro a partir do clique, a8 topo abaixo do clique, material (catálogo) |
+| 2 - Chapa de base | a0 criar, a1 comprimento, a2 largura, a3 espessura, a4 centro a partir do clique (só com o parafuso no modo c1), a8 topo abaixo do clique, material (catálogo) |
 | 3 - Gusset | b1 comprimento, b2 largura, b3 espessura, b4 recuo do clique, b7 barra apoiada |
-| 4 - Parafuso | criar; norma, classe, diâmetro e conjunto (seletor de parafuso do Advance Steel); c1 distância à ponta do gusset |
+| 4 - Parafuso | criar; norma, classe, diâmetro e conjunto (seletor de parafuso do Advance Steel); posição (no centro do gusset e da chapa de base, padrão; ou c1 distância à ponta do gusset), c2 deslocamento ao longo da diagonal, c3 deslocamento na largura do gusset |
 | 5 - Barras | perfis e materiais **do catálogo** da barra, da barra roscada e das talas; d2 comprimento da rosca, d3 rosca dentro do esticador, e0 talas, e1 comprimento das talas |
 | 6 - Esticador | cantoneira e material (catálogo), f1 rotação, f3 comprimento, f4/f5/f6 chapa de topo, f8 recuo da chapa de topo |
 | 7 - Porcas e arruelas | g0 criar; medidas da porca e da arruela (blocos PASB) |
