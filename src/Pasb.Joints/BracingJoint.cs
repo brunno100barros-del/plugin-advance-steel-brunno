@@ -40,8 +40,6 @@ public sealed class BracingJoint : IRule
     private BracingParams _p = new();
     // UCS em que o contraventamento foi lançado (o plano XY dela é o plano do contraventamento).
     private V3 _ucsO = new(0, 0, 0), _ucsX = new(1, 0, 0), _ucsY = new(0, 1, 0), _ucsZ = new(0, 0, 1);
-    // Os 2 cliques (WCS), gravados com a ligação: na janela de edição o AS recalcula sem os pontos de entrada.
-    private V3? _pt1, _pt2;
 
     public ObjectId JointId { get; set; } = null!;
 
@@ -58,9 +56,9 @@ public sealed class BracingJoint : IRule
         catch (Exception) { }
 
         AsPoint a = ui.AcquirePoint(false, new AsPoint(0, 0, 0), true, true, Ids.PromptCorner1, out eUIErrorCodes err);
-        if (err != eUIErrorCodes.kUINormal || a == null) return;
+        if (err != eUIErrorCodes.kUINormal || a == null) { Log($"--- 1º ponto não escolhido ({err})"); return; }
         AsPoint b = ui.AcquirePoint(true, a, true, true, Ids.PromptCorner2, out err);
-        if (err != eUIErrorCodes.kUINormal || b == null) return;
+        if (err != eUIErrorCodes.kUINormal || b == null) { Log($"--- 2º ponto não escolhido ({err})"); return; }
 
         var supports = new List<FilerObject>();
         try
@@ -78,7 +76,6 @@ public sealed class BracingJoint : IRule
             supports.AddRange(FindSupports(V(a), V(b)));
             Log($"vigas de apoio achadas sob os cantos: {supports.Count}");
         }
-        _pt1 = V(a); _pt2 = V(b);
         var p1 = new UserDefinedPoint(a); p1.WriteToDb();
         var p2 = new UserDefinedPoint(b); p2.WriteToDb();
         var inputs = new List<FilerObject> { p1, p2 };
@@ -146,7 +143,6 @@ public sealed class BracingJoint : IRule
         filer.WriteVersion(1);
         ParamFiler<BracingParams>.Write(filer, _p);
         WriteV(filer, "UcsO", _ucsO); WriteV(filer, "UcsX", _ucsX); WriteV(filer, "UcsY", _ucsY); WriteV(filer, "UcsZ", _ucsZ);
-        if (_pt1 is V3 a && _pt2 is V3 b) { WriteV(filer, "Pt1", a); WriteV(filer, "Pt2", b); }
     }
 
     public void Load(IFiler filer)
@@ -154,9 +150,6 @@ public sealed class BracingJoint : IRule
         filer.ReadVersion();
         _p = ParamFiler<BracingParams>.Read(filer);
         _ucsO = ReadV(filer, "UcsO", _ucsO); _ucsX = ReadV(filer, "UcsX", _ucsX); _ucsY = ReadV(filer, "UcsY", _ucsY); _ucsZ = ReadV(filer, "UcsZ", _ucsZ);
-        var nan = new V3(double.NaN, double.NaN, double.NaN);
-        V3 r1 = ReadV(filer, "Pt1", nan), r2 = ReadV(filer, "Pt2", nan);
-        if (!double.IsNaN(r1.X) && !double.IsNaN(r2.X)) { _pt1 = r1; _pt2 = r2; }
     }
 
     private static void WriteV(IFiler f, string name, V3 v) { f.WriteItem(v.X, name + "_x"); f.WriteItem(v.Y, name + "_y"); f.WriteItem(v.Z, name + "_z"); }
@@ -272,11 +265,9 @@ public sealed class BracingJoint : IRule
         {
             List<FilerObject> inputs = jnt.InputObjects.ToList();
             List<UserDefinedPoint> pts = inputs.OfType<UserDefinedPoint>().ToList();
-            if (pts.Count >= 2) { _pt1 = V(pts[0].Point); _pt2 = V(pts[1].Point); }
-            else if (_pt1 != null) Log($"pontos de entrada ausentes ({inputs.Count} entrada(s)): usando os pontos gravados na ligação");
-            if (_pt1 is V3 w1 && _pt2 is V3 w2)
+            if (pts.Count >= 2)
             {
-                V3 p1 = ToLocal(w1), p2 = ToLocal(w2);
+                V3 p1 = ToLocal(V(pts[0].Point)), p2 = ToLocal(V(pts[1].Point));
                 var beams = inputs.OfType<Beam>().ToList();
                 Log($"--- recalculando: pontos {p1} {p2}, vigas de apoio: {beams.Count}");
                 var strips = new List<SupportStrip>();
@@ -289,7 +280,9 @@ public sealed class BracingJoint : IRule
                 if (res.Errors.Count > 0) ok = false;
                 else ok = Create(res, beams, created);
             }
-            else { ok = false; Log($"faltam os 2 pontos de entrada (achados: {pts.Count})"); }
+            // Sem entradas (ligação ainda sem cliques, ou criada pelo comando de grupo de juntas): termina sem peças e
+            // com status OK. Com status de falha o comando de grupo do AS refaz a criação sem parar e o ESC não funciona.
+            else Log($"sem os 2 pontos de entrada ({inputs.Count} entrada(s)): nada a criar");
         }
         catch (Exception ex) { ok = false; Log("falha: " + ex); }
         jnt.SetCreatedObjects(created, ok);

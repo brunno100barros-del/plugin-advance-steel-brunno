@@ -273,7 +273,9 @@ public sealed class SagRodJoint : IRule
                 if (!along) Log($"viga {t.Handle} ({t.ProfSectionName}) ignorada: não está ao longo das terças");
                 return along;
             }).ToList();
-            if (purlinBeams.Count < 2) { ok = false; Log("menos de 2 terças entre os banzos"); }
+            // Sem entradas (comando de grupo de juntas): status OK sem peças; status de falha faz o AS repetir sem parar.
+            if (inputs.Count == 0) Log("sem entradas: nada a criar");
+            else if (purlinBeams.Count < 2) { ok = false; Log("menos de 2 terças entre os banzos"); }
             else
             {
                 var sections = new List<(PurlinSection s, Beam beam)>();

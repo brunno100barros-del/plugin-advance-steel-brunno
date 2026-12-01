@@ -165,7 +165,7 @@ public sealed class KneeBraceJoint : IRule
         try
         {
             List<Beam> inputs = jnt.InputObjects.OfType<Beam>().ToList();
-            if (inputs.Count < 2) { Log("faltam a terça e o banzo"); jnt.SetCreatedObjects(created, false); return; }
+            if (inputs.Count < 2) { Log($"sem a terça e o banzo ({inputs.Count} entrada(s)): nada a criar"); jnt.SetCreatedObjects(created, true); return; }   // status de falha trava o comando de grupo de juntas
             Beam purlin = inputs[0], chord = inputs[1];
             Log($"--- recalculando: terça {purlin.Handle}, banzo {chord.Handle}");
             if (!SetPurlinFrame(purlin, chord)) { jnt.SetCreatedObjects(created, false); return; }
