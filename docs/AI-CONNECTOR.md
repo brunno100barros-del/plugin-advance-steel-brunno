@@ -1,6 +1,25 @@
-# Conector IA (versão 0.5.0)
+# Conector IA (versão 0.16.0)
 
-Com o Conector IA, um assistente de IA (Claude Code) **lê o modelo do Advance Steel e exporta IFC pelo próprio PASB**. Todo o código é próprio, sem bibliotecas externas, e o AdvancedSteelMCP não é usado.
+Com o Conector IA, um assistente de IA (Claude Code) **lê o modelo do Advance Steel, exporta IFC e, desde a 0.16.0, também modela**: cria, altera, move, copia e apaga peças, numera, muda a vista e roda C# na API do Advance Steel, tudo pelo próprio PASB. As ferramentas de edição foram portadas do AdvancedSteelMCP (licença MIT, ver `THIRD-PARTY-NOTICES.md`) e não precisam de Python nem de outro plugin.
+
+## Ferramentas de edição (0.16.0)
+
+Código em `src/Pasb.Diagnostics.AdvanceSteel/Edicao/`; catálogo em `src/Pasb.Bridge/ToolCatalog.Edit.cs`. Cada chamada de criação/alteração roda numa transação do Advance Steel e no contexto de comando: é **um passo de desfazer** (Ctrl+Z) e, se algo falhar, nada do pedido fica no modelo.
+
+| Grupo | Ferramentas |
+|---|---|
+| Consulta | `pasb_overview`, `pasb_list_objects`, `pasb_get_objects`, `pasb_get_selection`, `pasb_model_summary`, `pasb_bill_of_materials` |
+| Criação | `pasb_create_beam` (reta, curva, poligonal), `pasb_create_plate`, `pasb_create_bolts`, `pasb_create_anchors`, `pasb_create_weld` |
+| Alteração | `pasb_set_properties`, `pasb_transform_objects`, `pasb_copy_objects`, `pasb_delete_objects` (destrutiva), `pasb_add_beam_feature`, `pasb_run_numbering` |
+| Vista | `pasb_select_objects`, `pasb_set_view`, `pasb_capture_view` (devolve imagem), `pasb_send_command` (linha de comando/LISP) |
+| Catálogo | `pasb_search_profiles`, `pasb_list_databases`, `pasb_db_query` (só SELECT) |
+| API | `pasb_run_csharp` (C# com a API .NET completa; `dry_run` desfaz tudo), `pasb_api_help` |
+
+- Uma ferramenta por vez (as leituras e as edições dividem a mesma fila).
+- Se houver um comando do usuário em andamento, a edição é recusada com o nome do comando (peça Esc e tente de novo).
+- `pasb_add_beam_feature`: no AS 2027, criar encurtamento pela API já derrubou o programa. Salve antes.
+
+> Histórico: até a 0.15.x o conector era só de leitura, por decisão de projeto. A 0.16.0 acrescenta a edição a pedido do autor.
 
 > Status: compilado e testado **fora** do Advance Steel (14 testes, incluindo um de ponta a ponta com o `Pasb.Mcp.exe` real e um Advance Steel simulado). **Ainda não testado dentro do Advance Steel.**
 
@@ -20,7 +39,7 @@ Claude Code ──stdio (JSON-RPC 2.0 / MCP)──► Pasb.Mcp.exe ──TCP 127
 3. O plugin coloca cada leitura numa fila e dispara o comando interno `PASB_IA_EXECUTAR`. Ele roda no contexto de comando do AutoCAD, como o `PASB_DIAG_ALL` (transação descartada, `DBMOD` conferido). Se o usuário estiver no meio de um comando, o pedido **espera**: o comando do usuário nunca é cancelado.
 4. Clicar de novo no botão desliga a ponte.
 
-## Ferramentas (lista fechada)
+## Ferramentas de leitura (lista fechada)
 
 | Ferramenta | O que faz | Altera algo? |
 |---|---|---|
@@ -60,4 +79,5 @@ Para remover o registro: `Remover-Conector-IA.cmd`.
 - Uma leitura por vez. Um segundo pedido simultâneo recebe "outro pedido em andamento".
 - Tempo máximo por pedido: 10 minutos.
 - Exportação por seleção não está disponível pelo conector, porque exigiria clicar no modelo. O conector exporta sempre o modelo inteiro, filtrado por tipo de objeto.
-- Ferramentas de escrita (criar ou alterar peças) **não existem**, por decisão de projeto.
+- As ferramentas de leitura (`pasb_read_model`, `pasb_get_object`...) continuam passando pela verificação de integridade (DBMOD). As de edição alteram o desenho de propósito: o DBMOD muda e o desenho precisa ser salvo pelo usuário (ou por `pasb_send_command` com `_.QSAVE`).
+- O instalador `.exe` oferece registrar o Conector IA no Claude Code quando encontra `~\.claude.json`.

@@ -13,3 +13,31 @@ O PASB é código próprio. Só a **importação de IFC** (`Contents\IfcImport\P
 - **LGPL-2.1 com exceção OCCT**: <https://dev.opencascade.org/resources/licensing>. A biblioteca é usada como DLL dinâmica, sem modificação, e pode ser substituída por outra versão compatível na pasta `Contents\IfcImport`.
 
 O restante do plugin (exportação IFC, leitura do Advance Steel, listas, Conector IA, janelas) não usa bibliotecas de terceiros.
+
+## Código de terceiros incorporado: ferramentas de edição do Conector IA
+
+As ferramentas de edição do Conector IA (`src/Pasb.Diagnostics.AdvanceSteel/Edicao/`: criar vigas, chapas, parafusos, chumbadores e soldas; alterar, mover, copiar e apagar; numeração; vistas; catálogos; scripts C#) foram **portadas e adaptadas** do projeto **AdvancedSteelMCP** (<https://github.com/Shame625/AdvancedSteelMCP>), sob a licença MIT abaixo. Usam apenas DLLs que já vêm com o AutoCAD/Advance Steel 2027 (System.Data.SqlClient e Microsoft.CodeAnalysis), sem distribuí-las.
+
+```
+MIT License
+
+Copyright (c) 2026 Shame625
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

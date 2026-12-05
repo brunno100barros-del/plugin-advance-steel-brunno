@@ -23,8 +23,8 @@ Plugin independente para **Autodesk Advance Steel 2027** que extrai o modelo via
 
 ## ⬇️ Instalar
 
-- **Baixar o instalador (um arquivo só, recomendado):** [PASB-Instalador-0.15.4.exe](https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-Instalador-0.15.4.exe): baixe e dê dois cliques.
-- **Ou o pacote .zip:** [PASB-0.15.4.zip](https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-0.15.4.zip) (ou a pasta [`release/`](release/), sempre com a versão mais recente)
+- **Baixar o instalador (um arquivo só, recomendado):** [PASB-Instalador-0.16.0.exe](https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-Instalador-0.16.0.exe): baixe e dê dois cliques.
+- **Ou o pacote .zip:** [PASB-0.16.0.zip](https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-0.16.0.zip) (ou a pasta [`release/`](release/), sempre com a versão mais recente)
 - **Guia de instalação:** [INSTALACAO.md](INSTALACAO.md)
 
 Não precisa compilar. Feche o Advance Steel antes. Com o **.exe**, é só executar. Com o **.zip**, extraia o zip inteiro e dê dois cliques em `Instalar-PASB.cmd`.
@@ -36,6 +36,8 @@ Em cada computador:
 - Se recusar o pedido de administrador, o plugin funciona, mas as duas ligações não: rode o instalador de novo.
 
 > [!TIP]
+> **0.16.0:** o **Conector IA** agora também **modela**: o Claude Code pode criar vigas, pilares, chapas, parafusos, chumbadores e soldas, alterar propriedades, mover, copiar, apagar, numerar, ler a seleção, tirar imagem da vista e rodar C# na API do Advance Steel (26 ferramentas novas, `pasb_*`). Cada alteração é um passo de desfazer. O instalador `.exe` oferece registrar o conector no Claude Code. Ver [docs/AI-CONNECTOR.md](docs/AI-CONNECTOR.md).
+>
 > **0.15.4:** a janela **Classe IFC** abre mostrando a classe, o tipo e a descrição **atuais** das peças selecionadas (**VAR** quando elas diferem; deixar VAR mantém o valor de cada peça). Nova **lista das peças alteradas**: veja quais peças têm classe IFC escolhida, selecione ou dê zoom nelas e volte as escolhidas ao padrão ([docs/CLASSE-IFC.md](docs/CLASSE-IFC.md)).
 >
 > **0.15.3:** no **Contraventamento em X**, a chapa de base já sai **chanfrada** (50 mm no canto oposto ao clique, como o SteelX) e o gusset com 10 mm na ponta. O tamanho da chapa de base passa a ser **automático** (cobre o gusset e acompanha o ângulo da diagonal; o manual continua disponível), e os chanfros nunca chegam no furo do parafuso. A janela da ligação indica quais campos valem em cada modo.

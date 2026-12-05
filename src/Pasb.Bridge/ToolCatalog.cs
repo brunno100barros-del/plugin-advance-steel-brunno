@@ -5,14 +5,19 @@ using System.Text.Json.Nodes;
 
 namespace Pasb.Bridge;
 
-/// <summary>Uma ferramenta exposta ao assistente de IA.</summary>
-public sealed record ToolDef(string Name, string Title, string Description, JsonObject InputSchema, bool ReadOnly);
+/// <summary>
+/// Uma ferramenta exposta ao assistente de IA. <paramref name="EditMethod"/> preenchido = ferramenta de edição
+/// (pasta Edicao do plugin), executada pelo nome do método; vazio = ferramenta de leitura do PASB.
+/// </summary>
+public sealed record ToolDef(string Name, string Title, string Description, JsonObject InputSchema, bool ReadOnly,
+    string? EditMethod = null, bool Destructive = false);
 
 /// <summary>
 /// Lista fechada de ferramentas do Conector IA. O servidor MCP publica exatamente esta lista
-/// e o plugin recusa qualquer método fora dela. Nenhuma ferramenta altera o desenho.
+/// e o plugin recusa qualquer método fora dela. As de leitura não alteram o desenho; as de edição
+/// (EditTools) criam, alteram e apagam peças, cada chamada num único passo de desfazer.
 /// </summary>
-public static class ToolCatalog
+public static partial class ToolCatalog
 {
     public const string Status = "pasb_status";
     public const string ReadModel = "pasb_read_model";
@@ -20,7 +25,9 @@ public static class ToolCatalog
     public const string ExportIfc = "pasb_export_ifc";
     public const string MaterialList = "pasb_material_list";
 
-    public static readonly IReadOnlyList<ToolDef> All = new[]
+    public static readonly IReadOnlyList<ToolDef> All = ReadTools.Concat(EditTools).ToArray();
+
+    private static ToolDef[] ReadTools => new[]
     {
         new ToolDef(Status, "Status do Advance Steel",
             "Mostra se o Advance Steel está conectado, a versão do plugin PASB, o desenho ativo e a unidade do desenho. Não lê objetos.",

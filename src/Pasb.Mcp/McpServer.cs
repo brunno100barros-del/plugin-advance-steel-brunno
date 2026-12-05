@@ -83,8 +83,18 @@ public sealed class McpServer
             ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
             ["serverInfo"] = new JsonObject { ["name"] = "pasb", ["title"] = "PASB - Plugin Advance Steel Brunno", ["version"] = Version },
             ["instructions"] =
-                "Ferramentas do plugin PASB para o Advance Steel 2027. Leem o modelo sem alterá-lo; pasb_export_ifc só grava o arquivo IFC. " +
-                "Comece por pasb_status. Se o conector estiver desligado, peça ao usuário para clicar em PASB > Conector IA no Advance Steel.",
+                "Ferramentas do plugin PASB para o Advance Steel 2027. Unidades em milímetros, coordenadas do mundo (WCS), Z para cima. " +
+                "Objetos são identificados por handles (texto hexadecimal, ex. \"2A7F\").\n" +
+                "Leitura: pasb_status, pasb_read_model, pasb_get_object, pasb_material_list, pasb_export_ifc, pasb_overview, pasb_list_objects, " +
+                "pasb_get_objects, pasb_get_selection, pasb_model_summary.\n" +
+                "Edição: pasb_search_profiles (ache o nome exato do perfil ANTES de criar), pasb_create_beam/_plate/_bolts/_anchors/_weld, " +
+                "pasb_set_properties, pasb_transform_objects, pasb_copy_objects, pasb_delete_objects, pasb_add_beam_feature, pasb_run_numbering. " +
+                "Cada chamada de criação/alteração é UM passo de desfazer e é toda desfeita se algo falhar.\n" +
+                "Conferir: pasb_capture_view (imagem) ou pasb_get_objects; mostrar ao usuário: pasb_select_objects.\n" +
+                "Sem ferramenta própria: pasb_send_command (linha de comando/LISP) ou pasb_run_csharp (API .NET completa; consulte pasb_api_help " +
+                "e use dry_run=true para testar).\n" +
+                "Comece por pasb_status. Se o conector estiver desligado, peça ao usuário para clicar em PASB > Conector IA no Advance Steel. " +
+                "Pergunte antes de apagar ou de fazer mudanças grandes.",
         };
     }
 
@@ -102,7 +112,7 @@ public sealed class McpServer
                 ["annotations"] = new JsonObject
                 {
                     ["readOnlyHint"] = t.ReadOnly,
-                    ["destructiveHint"] = false,
+                    ["destructiveHint"] = t.Destructive,
                     ["openWorldHint"] = false,
                 },
             });
@@ -118,10 +128,20 @@ public sealed class McpServer
         try
         {
             JsonNode? result = await _call(name, (JsonObject)args.DeepClone()).ConfigureAwait(false);
+            // pasb_capture_view devolve o PNG em base64: vira conteúdo de imagem, e o resto vira texto.
+            string? png = null;
+            if (result is JsonObject withImage && withImage["png_base64"] is JsonValue pv && pv.TryGetValue(out string? b64))
+            {
+                png = b64;
+                withImage.Remove("png_base64");
+            }
             string text = result?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? "null";
+            var content = new JsonArray();
+            if (png != null) content.Add(new JsonObject { ["type"] = "image", ["data"] = png, ["mimeType"] = "image/png" });
+            content.Add(new JsonObject { ["type"] = "text", ["text"] = text });
             var r = new JsonObject
             {
-                ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
+                ["content"] = content,
                 ["isError"] = false,
             };
             if (result is JsonObject obj) r["structuredContent"] = obj.DeepClone();

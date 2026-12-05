@@ -58,10 +58,12 @@ public sealed class AiConnector
             }
             Start();
             ed?.WriteMessage("\nPASB: Conector IA LIGADO (só aceita conexões deste computador, com token).\n" +
-                             "PASB: ferramentas: pasb_status, pasb_read_model, pasb_get_object, pasb_export_ifc. Nenhuma altera o desenho.\n");
+                             $"PASB: {ToolCatalog.All.Count} ferramentas: leitura, exportação IFC e edição (criar, alterar, apagar, numerar).\n" +
+                             "PASB: cada alteração da IA é um passo de desfazer (Ctrl+Z).\n");
             MessageBox.Show(
-                "Conector IA ligado.\n\nO assistente de IA (Claude Code com o servidor \"pasb\" registrado) agora pode ler o modelo e exportar IFC.\n" +
-                "Nenhuma ferramenta altera o desenho.\n\nClique de novo em \"Conector IA\" para desligar.",
+                "Conector IA ligado.\n\nO assistente de IA (Claude Code com o servidor \"pasb\" registrado) agora pode ler o modelo, exportar IFC " +
+                "e também CRIAR, ALTERAR e APAGAR peças.\nCada alteração da IA é um passo de desfazer (Ctrl+Z). Salve o desenho antes de pedir mudanças grandes.\n\n" +
+                "Clique de novo em \"Conector IA\" para desligar.",
                 "PASB — Conector IA", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (System.Exception ex)
@@ -125,8 +127,9 @@ public sealed class AiConnector
 
     private static async Task<JsonNode?> Handle(string method, JsonObject p, CancellationToken ct)
     {
-        if (ToolCatalog.Find(method) == null) throw new BridgeException("Ferramenta desconhecida: " + method);
+        ToolDef tool = ToolCatalog.Find(method) ?? throw new BridgeException("Ferramenta desconhecida: " + method);
         if (method == ToolCatalog.Status) return await OnMain(Status).ConfigureAwait(false);
+        if (ToolCatalog.IsEdit(tool)) return await RunEdit(tool.EditMethod!, p, ct).ConfigureAwait(false);
 
         // Leituras do modelo: uma por vez, no contexto de comando.
         if (!await OneAtATime.WaitAsync(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
@@ -147,6 +150,86 @@ public sealed class AiConnector
         }
         catch (TimeoutException) { throw new BridgeException("O Advance Steel não executou o pedido a tempo (há algum comando ou janela aberta?)."); }
         finally { OneAtATime.Release(); }
+    }
+
+    /// <summary>
+    /// Ferramentas de edição (pasta Edicao). Rodam na thread principal; as de modo "command" dentro de
+    /// ExecuteInCommandContextAsync (um passo de desfazer, Editor.Command funciona). Uma por vez, como as leituras.
+    /// </summary>
+    private static async Task<JsonNode?> RunEdit(string editMethod, JsonObject p, CancellationToken ct)
+    {
+        if (!await OneAtATime.WaitAsync(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+            throw new BridgeException("Outro pedido do Conector IA está em andamento; tente de novo em instantes.");
+        try
+        {
+            var tcs = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int abandoned = 0;
+            Control m = _marshal ?? throw new BridgeException("Conector IA não inicializado.");
+            m.BeginInvoke(new Action(() =>
+            {
+                if (Volatile.Read(ref abandoned) == 1) return;   // quem pediu já desistiu: nunca roda pedido velho
+                try { DispatchEdit(editMethod, p, tcs); }
+                catch (System.Exception ex) { tcs.TrySetException(new BridgeException(Edicao.Entry.Message(ex))); }
+            }));
+            try { return await tcs.Task.WaitAsync(JobTimeout, ct).ConfigureAwait(false); }
+            catch (TimeoutException)
+            {
+                Interlocked.Exchange(ref abandoned, 1);
+                throw new BridgeException("O Advance Steel não respondeu a tempo (janela aberta, comando em andamento ou operação longa). " +
+                                          "Se a operação já tinha começado, ela pode terminar sozinha.");
+            }
+        }
+        finally { OneAtATime.Release(); }
+    }
+
+    private static void DispatchEdit(string method, JsonObject p, TaskCompletionSource<JsonNode?> tcs)
+    {
+        Autodesk.AutoCAD.ApplicationServices.DocumentCollection docs = AcApp.DocumentManager;
+        string mode = Edicao.Entry.Mode(method);
+        if (mode != "none")
+        {
+            AcDoc? doc = docs.MdiActiveDocument;
+            if (doc == null) { tcs.TrySetException(new BridgeException("Nenhum desenho aberto no Advance Steel.")); return; }
+            string busy = doc.CommandInProgress;
+            if (!string.IsNullOrEmpty(busy))
+            {
+                tcs.TrySetException(new BridgeException($"O Advance Steel está ocupado com o comando '{busy}'. Termine-o ou aperte Esc e tente de novo."));
+                return;
+            }
+        }
+
+        void Run()
+        {
+            try { tcs.TrySetResult(Edicao.Entry.Invoke(method, p)); }
+            catch (Edicao.EditException ex) { tcs.TrySetException(new BridgeException(ex.Message)); }
+            catch (System.Exception ex) { tcs.TrySetException(new BridgeException(Edicao.Entry.Message(ex))); }
+        }
+
+        if (mode == "command" && docs.IsApplicationContext)
+        {
+            Autodesk.AutoCAD.ApplicationServices.DocumentCollection.ExecutionResult pending;
+            try
+            {
+                pending = docs.ExecuteInCommandContextAsync(_ => { Run(); return Task.CompletedTask; }, null);
+            }
+            catch (System.Exception)
+            {
+                Run();   // contexto de comando indisponível: roda no contexto de aplicação (o código trava o documento)
+                return;
+            }
+
+            void Finish()
+            {
+                try { pending.GetResult(); }
+                catch (System.Exception ex) { tcs.TrySetException(new BridgeException(Edicao.Entry.Message(ex))); }
+                tcs.TrySetException(new BridgeException("O Advance Steel não executou o pedido."));   // só vale se nada foi definido
+            }
+
+            if (pending.IsCompleted) Finish();
+            else pending.OnCompleted(Finish);
+            return;
+        }
+        Run();
     }
 
     private static Task<JsonNode?> OnMain(Func<JsonNode?> f)
@@ -177,7 +260,8 @@ public sealed class AiConnector
             ["documentSaved"] = doc?.IsNamedDrawing,
             ["drawingUnit"] = doc?.Database.Insunits.ToString(),
             ["tools"] = new JsonArray(ToolCatalog.All.Select(t => (JsonNode)JsonValue.Create(t.Name)!).ToArray()),
-            ["modifiesDrawing"] = false,
+            ["modifiesDrawing"] = false,   // pasb_status em si não altera nada
+            ["editingTools"] = true,       // as ferramentas de edição (pasb_create_*, pasb_set_properties...) alteram
         };
     }
 

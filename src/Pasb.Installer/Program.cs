@@ -53,8 +53,9 @@ internal static class Program
             Install(zip, prefix, target, keepMcp: mcpInUse);
 
             string joints = RegisterJointsIfNeeded(target);
+            string connector = RegisterConnectorIfWanted(target);
 
-            string done = $"PASB {version} instalado.\n\n" + joints +
+            string done = $"PASB {version} instalado.\n\n" + joints + connector +
                           "Abra o Advance Steel 2027. No aviso de segurança do PASB, clique em \"Sempre carregar\".\n" +
                           "A aba PASB aparece na faixa de opções logo depois que o programa termina de abrir." +
                           (mcpInUse ? "\n\nO servidor do Conector IA estava em uso pelo Claude Code e foi mantido. Feche o Claude Code e instale de novo para atualizá-lo." : "");
@@ -144,6 +145,43 @@ internal static class Program
         return ok
             ? "Ligações nativas (Contraventamento em X e Sistema antidobra): registradas.\n\n"
             : "ATENÇÃO: o registro das ligações nativas não terminou (veja a janela do PowerShell). Rode este instalador de novo.\n\n";
+    }
+
+    // ------------------------------------------------------------------ Conector IA (Claude Code)
+
+    /// <summary>
+    /// Se o Claude Code é usado neste computador (~/.claude.json existe), oferece registrar o servidor "pasb"
+    /// (o mesmo que Registrar-Conector-IA.cmd: só a entrada pasb, com cópia de segurança). Já registrado apontando para
+    /// este bundle: não pergunta. Devolve uma linha para a mensagem final.
+    /// </summary>
+    private static string RegisterConnectorIfWanted(string target)
+    {
+        string exe = Path.Combine(target, "Contents", "Mcp", "Pasb.Mcp.exe");
+        string config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude.json");
+        if (!File.Exists(exe) || !File.Exists(config)) return "";
+        try
+        {
+            if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(config))?["mcpServers"]?["pasb"]?["command"]?.GetValue<string>() is string cmd
+                && string.Equals(Path.GetFullPath(cmd), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase))
+                return "Conector IA: já registrado no Claude Code (reinicie o Claude Code para ver as ferramentas novas).\n\n";
+        }
+        catch (Exception) { /* arquivo ilegível: o registro abaixo avisa sem alterar nada */ }
+
+        const string q = "O Claude Code está instalado neste computador.\n\nRegistrar o Conector IA do PASB nele? Com isso o Claude pode ler o modelo, " +
+                         "exportar IFC e também criar, alterar e apagar peças no Advance Steel (só quando você ligar PASB > Conector IA).\n\n" +
+                         "Só a entrada \"pasb\" da configuração do Claude Code é alterada, com cópia de segurança.";
+        if (MessageBox.Show(q, Title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return "Conector IA NÃO registrado: para registrar depois, rode Registrar-Conector-IA.cmd ou este instalador de novo.\n\n";
+
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        psi.ArgumentList.Add("--register");
+        using Process? p = Process.Start(psi);
+        string output = p?.StandardOutput.ReadToEnd().Trim() ?? "";
+        string err = p?.StandardError.ReadToEnd().Trim() ?? "";
+        p?.WaitForExit();
+        return p?.ExitCode == 0
+            ? "Conector IA: " + output + " Reinicie o Claude Code.\n\n"
+            : "ATENÇÃO: o registro do Conector IA falhou: " + err + "\n\n";
     }
 
     private static bool SameFile(string a, string b)

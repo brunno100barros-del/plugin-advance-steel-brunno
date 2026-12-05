@@ -609,6 +609,42 @@ internal static class Program
             True((await mcp.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"resources/list"}"""))!["error"]!["code"]!.GetValue<int>() == -32601, "método");
             True((await mcp.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"as_apagar_pecas"}}"""))!["error"]!["code"]!.GetValue<int>() == -32602, "ferramenta fora da lista");
         });
+        await RunAsync("MCP: ferramentas de edição no catálogo, com anotações e esquemas válidos", async () =>
+        {
+            string[] expected =
+            {
+                "pasb_overview", "pasb_list_objects", "pasb_get_objects", "pasb_get_selection", "pasb_model_summary", "pasb_bill_of_materials",
+                "pasb_create_beam", "pasb_create_plate", "pasb_create_bolts", "pasb_create_anchors", "pasb_create_weld",
+                "pasb_set_properties", "pasb_transform_objects", "pasb_copy_objects", "pasb_delete_objects", "pasb_add_beam_feature", "pasb_run_numbering",
+                "pasb_select_objects", "pasb_set_view", "pasb_capture_view", "pasb_send_command",
+                "pasb_search_profiles", "pasb_list_databases", "pasb_db_query", "pasb_run_csharp", "pasb_api_help",
+            };
+            var edits = ToolCatalog.All.Where(ToolCatalog.IsEdit).ToList();
+            True(edits.Select(t => t.Name).SequenceEqual(expected), "26 ferramentas de edição, na ordem");
+            True(ToolCatalog.All.Select(t => t.Name).Distinct().Count() == ToolCatalog.All.Count, "nomes únicos");
+            True(edits.All(t => t.Name == ToolCatalog.EditPrefix + t.EditMethod || t.Name == "pasb_overview"), "nome = pasb_ + método");
+            foreach (ToolDef t in ToolCatalog.All)
+            {
+                var props = t.InputSchema["properties"]!.AsObject();
+                foreach (JsonNode? r in t.InputSchema["required"]?.AsArray() ?? new JsonArray())
+                    True(props.ContainsKey(r!.GetValue<string>()), $"{t.Name}: obrigatório '{r}' existe nas propriedades");
+            }
+            True(!ToolCatalog.Find("pasb_create_beam")!.ReadOnly && ToolCatalog.Find("pasb_delete_objects")!.Destructive, "anotações");
+            var mcp = new McpServer((_, _) => Task.FromResult<JsonNode?>(null));
+            JsonNode list = (await mcp.HandleAsync("""{"jsonrpc":"2.0","id":3,"method":"tools/list"}"""))!;
+            JsonNode del = list["result"]!["tools"]!.AsArray().First(x => x!["name"]!.GetValue<string>() == "pasb_delete_objects")!;
+            True(del["annotations"]!["destructiveHint"]!.GetValue<bool>() && !del["annotations"]!["readOnlyHint"]!.GetValue<bool>(), "destructiveHint publicado");
+        });
+        await RunAsync("MCP: pasb_capture_view devolve imagem PNG e o resto em texto", async () =>
+        {
+            var mcp = new McpServer((m, _) => Task.FromResult<JsonNode?>(new JsonObject { ["png_base64"] = "iVBORw0KGgo=", ["width"] = 1280, ["method"] = m }));
+            JsonNode r = (await mcp.HandleAsync("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"pasb_capture_view","arguments":{}}}"""))!;
+            JsonArray content = r["result"]!["content"]!.AsArray();
+            True(content[0]!["type"]!.GetValue<string>() == "image" && content[0]!["mimeType"]!.GetValue<string>() == "image/png"
+                 && content[0]!["data"]!.GetValue<string>() == "iVBORw0KGgo=", "imagem");
+            True(content[1]!["type"]!.GetValue<string>() == "text" && !content[1]!["text"]!.GetValue<string>().Contains("png_base64")
+                 && content[1]!["text"]!.GetValue<string>().Contains("pasb_capture_view"), "texto sem o base64");
+        });
         await RunAsync("MCP: falha da ponte vira resultado com isError", async () =>
         {
             var mcp = new McpServer((_, _) => throw new BridgeException("O Conector IA está desligado."));
