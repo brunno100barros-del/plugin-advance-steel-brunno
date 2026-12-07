@@ -560,6 +560,18 @@ internal static class Program
             try { await BridgeClient.CallAsync("eco", null, TimeSpan.FromSeconds(5), info); } catch (BridgeException ex) { off = ex.Message; }
             True(off.Contains("desligado"), "mensagem de conector desligado");
         });
+        await RunAsync("ponte: resultado ainda preso a outro JSON (como o envelope do Pasb.Steel) é devolvido", async () =>
+        {
+            string info = Path.Combine(Temp, "bridge-parent.json");
+            using var server = new BridgeServer((_, _, _) =>
+            {
+                var envelope = (JsonObject)JsonNode.Parse("""{"ok":true,"result":{"bancos":["AstorBase"]}}""")!;
+                return Task.FromResult<JsonNode?>(envelope["result"]);   // nó com pai
+            }, "teste", info);
+            server.Start();
+            JsonNode? r = await BridgeClient.CallAsync("advsteel_list_databases", null, TimeSpan.FromSeconds(10), info);
+            True(r!["bancos"]![0]!.GetValue<string>() == "AstorBase", "resultado com pai");
+        });
         await RunAsync("ponte: token errado é recusado e a conexão fechada", async () =>
         {
             string info = Path.Combine(Temp, "bridge2.json");

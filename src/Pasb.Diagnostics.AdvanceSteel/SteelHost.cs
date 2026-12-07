@@ -132,7 +132,8 @@ internal static class SteelHost
     public static JsonNode? Unwrap(string envelope)
     {
         JsonObject o = JsonNode.Parse(envelope) as JsonObject ?? throw new BridgeException("Resposta inválida do Pasb.Steel.");
-        if (o["ok"]?.GetValue<bool>() == true) return o["result"];
+        // Solta o nó do envelope: um JsonNode com pai não pode entrar na resposta da ponte.
+        if (o["ok"]?.GetValue<bool>() == true) { JsonNode? r = o["result"]; o.Remove("result"); return r; }
         string msg = o["error"]?.GetValue<string>() ?? "Erro desconhecido.";
         if (o["detail"]?.GetValue<string>() is { Length: > 0 } detail) msg += "\n" + detail;
         throw new BridgeException(msg);
