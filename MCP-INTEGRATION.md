@@ -2,6 +2,8 @@
 
 ## Diretriz
 
+> **Atualização 0.16.0:** a diretriz abaixo foi revista a pedido do dono do projeto. As ferramentas do AdvancedSteelMCP (licença MIT) foram copiadas para `src/Pasb.Steel` e são servidas pelo Conector IA do PASB como `advsteel_*` (docs/AI-CONNECTOR.md). O repositório original continua sem modificação.
+
 Utilizar o repositório existente [AdvancedSteelMCP](https://github.com/Shame625/AdvancedSteelMCP) como infraestrutura externa. Este projeto não deve modificar, copiar ou assumir manutenção do repositório original.
 
 ## O que precisa ser confirmado

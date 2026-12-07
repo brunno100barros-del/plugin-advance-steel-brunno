@@ -609,6 +609,38 @@ internal static class Program
             True((await mcp.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"resources/list"}"""))!["error"]!["code"]!.GetValue<int>() == -32601, "método");
             True((await mcp.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"as_apagar_pecas"}}"""))!["error"]!["code"]!.GetValue<int>() == -32602, "ferramenta fora da lista");
         });
+        await RunAsync("MCP: ferramentas de modelagem advsteel_* (mesmos nomes do AdvancedSteelMCP)", async () =>
+        {
+            string[] expected =
+            {
+                "status", "list_objects", "get_objects", "get_selection", "model_summary", "bill_of_materials",
+                "create_beam", "create_plate", "create_bolts", "create_anchors", "create_weld",
+                "set_properties", "transform_objects", "copy_objects", "delete_objects", "add_beam_feature", "run_numbering",
+                "select_objects", "set_view", "capture_view", "send_command",
+                "search_profiles", "list_databases", "db_query", "run_csharp", "api_help", "reload_plugin",
+            };
+            var steel = ToolCatalog.All.Where(t => ToolCatalog.IsSteel(t.Name)).Select(t => t.Name.Substring(ToolCatalog.SteelPrefix.Length)).ToArray();
+            True(steel.OrderBy(s => s).SequenceEqual(expected.OrderBy(s => s)), "conjunto advsteel_*: " + string.Join(",", steel));
+            True(ToolCatalog.All.Select(t => t.Name).Distinct().Count() == ToolCatalog.All.Count, "nomes únicos");
+            True(ToolCatalog.All.All(t => t.InputSchema["type"]!.GetValue<string>() == "object"), "schemas de objeto");
+            True(ToolCatalog.Find("advsteel_delete_objects")!.Destructive && ToolCatalog.Find("advsteel_run_csharp")!.Destructive, "destrutivas marcadas");
+            True(ToolCatalog.Find("advsteel_list_objects")!.ReadOnly && !ToolCatalog.Find("advsteel_create_beam")!.ReadOnly, "leitura x escrita");
+            True(ToolCatalog.Find("advsteel_run_numbering")!.TimeoutSeconds == 1800, "numeração com 30 min");
+            var mcp = new McpServer((_, _) => Task.FromResult<JsonNode?>(null));
+            JsonNode list = (await mcp.HandleAsync("""{"jsonrpc":"2.0","id":3,"method":"tools/list"}"""))!;
+            JsonNode del = list["result"]!["tools"]!.AsArray().First(t => t!["name"]!.GetValue<string>() == "advsteel_delete_objects")!;
+            True(del["annotations"]!["destructiveHint"]!.GetValue<bool>(), "destructiveHint publicado");
+        });
+        await RunAsync("MCP: advsteel_capture_view devolve imagem PNG + texto sem o base64", async () =>
+        {
+            string? called = null;
+            var mcp = new McpServer((m, _) => { called = m; return Task.FromResult<JsonNode?>(new JsonObject { ["png_base64"] = "iVBORw0KGgo=", ["width"] = 10 }); });
+            JsonNode r = (await mcp.HandleAsync("""{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"advsteel_capture_view","arguments":{"width":640}}}"""))!;
+            JsonArray content = r["result"]!["content"]!.AsArray();
+            True(called == "advsteel_capture_view", "repassa o nome");
+            True(content[0]!["type"]!.GetValue<string>() == "image" && content[0]!["data"]!.GetValue<string>() == "iVBORw0KGgo=" && content[0]!["mimeType"]!.GetValue<string>() == "image/png", "imagem");
+            True(content[1]!["type"]!.GetValue<string>() == "text" && !content[1]!["text"]!.GetValue<string>().Contains("png_base64") && content[1]!["text"]!.GetValue<string>().Contains("\"width\":10"), "texto sem base64");
+        });
         await RunAsync("MCP: falha da ponte vira resultado com isError", async () =>
         {
             var mcp = new McpServer((_, _) => throw new BridgeException("O Conector IA está desligado."));

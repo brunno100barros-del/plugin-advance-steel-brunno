@@ -29,6 +29,12 @@ foreach ($name in 'Pasb.Diagnostics.AdvanceSteel.dll', 'Pasb.Diagnostics.Core.dl
     Copy-Item (Join-Path $binDir $name) (Join-Path $bundle 'Contents')
 }
 
+# Ferramentas de modelagem do Conector IA (advsteel_*): carregadas pelo plugin num contexto próprio (SteelHost).
+$steelProject = Join-Path $root 'src\Pasb.Steel\Pasb.Steel.csproj'
+& dotnet build $steelProject -c $Configuration -nologo
+if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o Pasb.Steel (código $LASTEXITCODE)." }
+Copy-Item (Join-Path $root "src\Pasb.Steel\bin\$Configuration\Pasb.Steel.dll") (Join-Path $bundle 'Contents')
+
 # Servidor MCP do Conector IA (programa separado, iniciado pelo assistente de IA): Contents\Mcp
 $mcpProject = Join-Path $root 'src\Pasb.Mcp\Pasb.Mcp.csproj'
 & dotnet publish $mcpProject -c $Configuration -nologo -o (Join-Path $bundle 'Contents\Mcp')

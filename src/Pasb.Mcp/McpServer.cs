@@ -83,8 +83,18 @@ public sealed class McpServer
             ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
             ["serverInfo"] = new JsonObject { ["name"] = "pasb", ["title"] = "PASB - Plugin Advance Steel Brunno", ["version"] = Version },
             ["instructions"] =
-                "Ferramentas do plugin PASB para o Advance Steel 2027. Leem o modelo sem alterá-lo; pasb_export_ifc só grava o arquivo IFC. " +
-                "Comece por pasb_status. Se o conector estiver desligado, peça ao usuário para clicar em PASB > Conector IA no Advance Steel.",
+                "Ferramentas do plugin PASB para o Advance Steel 2027. Se o conector estiver desligado, peça ao usuário para clicar em " +
+                "PASB > Conector IA no Advance Steel.\n" +
+                "pasb_*: leem o modelo sem alterá-lo (pasb_export_ifc só grava o arquivo IFC); comece por pasb_status.\n" +
+                "advsteel_*: modelagem. Unidades em mm, coordenadas globais (WCS), Z para cima; objetos identificados por handle (hex, ex. \"2A7F\").\n" +
+                "Fluxo típico: 1) advsteel_status; 2) advsteel_search_profiles para achar o nome exato do perfil; " +
+                "3) advsteel_create_beam / _plate / _bolts / _anchors / _weld e advsteel_set_properties para alterar " +
+                "(cada chamada de criação/alteração é UM passo de desfazer e é desfeita por inteiro se algo falhar); " +
+                "4) conferir com advsteel_capture_view (devolve uma imagem) ou advsteel_get_objects; " +
+                "5) produção: advsteel_run_numbering e depois advsteel_bill_of_materials. " +
+                "O que não tiver ferramenta própria: advsteel_run_csharp (API .NET completa do Advance Steel); confira as assinaturas com " +
+                "advsteel_api_help antes e use dry_run=true para testar scripts arriscados.\n" +
+                "O Advance Steel precisa estar aberto, com um desenho e sem comando ativo. Pergunte antes de apagar ou fazer grandes mudanças.",
         };
     }
 
@@ -102,7 +112,7 @@ public sealed class McpServer
                 ["annotations"] = new JsonObject
                 {
                     ["readOnlyHint"] = t.ReadOnly,
-                    ["destructiveHint"] = false,
+                    ["destructiveHint"] = t.Destructive,
                     ["openWorldHint"] = false,
                 },
             });
@@ -118,13 +128,18 @@ public sealed class McpServer
         try
         {
             JsonNode? result = await _call(name, (JsonObject)args.DeepClone()).ConfigureAwait(false);
-            string text = result?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? "null";
-            var r = new JsonObject
+            var content = new JsonArray();
+            // advsteel_capture_view: a foto vai como imagem, o resto como texto.
+            if (result is JsonObject withPng && withPng["png_base64"] is JsonValue png && png.TryGetValue(out string? b64))
             {
-                ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
-                ["isError"] = false,
-            };
-            if (result is JsonObject obj) r["structuredContent"] = obj.DeepClone();
+                withPng.Remove("png_base64");
+                content.Add(new JsonObject { ["type"] = "image", ["data"] = b64, ["mimeType"] = "image/png" });
+            }
+            // Mesmo formato compacto do AdvancedSteelMCP para as advsteel_* (respostas grandes); indentado para as pasb_*.
+            var json = new JsonSerializerOptions { WriteIndented = !ToolCatalog.IsSteel(name) };
+            content.Add(new JsonObject { ["type"] = "text", ["text"] = result?.ToJsonString(json) ?? "null" });
+            var r = new JsonObject { ["content"] = content, ["isError"] = false };
+            if (result is JsonObject obj && !ToolCatalog.IsSteel(name)) r["structuredContent"] = obj.DeepClone();
             return r;
         }
         catch (BridgeException ex)
@@ -168,8 +183,9 @@ internal static class Program
         Console.InputEncoding = utf8;
         var stdout = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true, NewLine = "\n" };
         var stdin = new StreamReader(Console.OpenStandardInput(), utf8);
-        // Exportar e ler modelos grandes pode demorar: 10 minutos por chamada.
-        var server = new McpServer((m, p) => BridgeClient.CallAsync(m, p, TimeSpan.FromMinutes(10)));
+        // Tempo de cada ferramenta (ToolCatalog; padrão 10 min, numeração 30 min) + folga para o plugin responder antes.
+        var server = new McpServer((m, p) =>
+            BridgeClient.CallAsync(m, p, TimeSpan.FromSeconds((ToolCatalog.Find(m)?.TimeoutSeconds ?? 600) + 30)));
         try { await server.RunAsync(stdin, stdout); }
         catch (Exception ex) { Console.Error.WriteLine("Pasb.Mcp: " + ex.GetType().Name + ": " + ex.Message); return 1; }
         return 0;

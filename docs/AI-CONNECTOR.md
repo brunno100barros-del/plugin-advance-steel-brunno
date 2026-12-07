@@ -1,6 +1,6 @@
-# Conector IA (versão 0.5.0)
+# Conector IA (versão 0.16.0)
 
-Com o Conector IA, um assistente de IA (Claude Code) **lê o modelo do Advance Steel e exporta IFC pelo próprio PASB**. Todo o código é próprio, sem bibliotecas externas, e o AdvancedSteelMCP não é usado.
+Com o Conector IA, um assistente de IA (Claude Code) **lê o modelo do Advance Steel, exporta IFC e modela pelo próprio PASB**. Desde a 0.16.0 as ferramentas de modelagem do AdvancedSteelMCP (`advsteel_*`) estão **embutidas** no PASB (`Contents\Pasb.Steel.dll`, código MIT, ver THIRD-PARTY-NOTICES.md): basta o servidor `pasb`; o `advance-steel-mcp` separado (Python) não é mais necessário.
 
 > Status: compilado e testado **fora** do Advance Steel (14 testes, incluindo um de ponta a ponta com o `Pasb.Mcp.exe` real e um Advance Steel simulado). **Ainda não testado dentro do Advance Steel.**
 
@@ -10,6 +10,8 @@ Com o Conector IA, um assistente de IA (Claude Code) **lê o modelo do Advance S
 Claude Code ──stdio (JSON-RPC 2.0 / MCP)──► Pasb.Mcp.exe ──TCP 127.0.0.1 + token──► Plugin PASB (dentro do Advance Steel)
                                                                                      └─ comando interno PASB_IA_EXECUTAR
                                                                                         (mesmo caminho validado do PASB_DIAG_ALL)
+                                                                                     └─ advsteel_*: Pasb.Steel.dll (SteelHost)
+                                                                                        (contexto de comando, uma transação, um passo de desfazer)
 ```
 
 1. No Advance Steel, o botão **PASB > Conector IA** (comando `PASB_CONECTOR_IA`) liga a ponte local:
@@ -35,6 +37,24 @@ Claude Code ──stdio (JSON-RPC 2.0 / MCP)──► Pasb.Mcp.exe ──TCP 127
 - Se a verificação de integridade (`DBMOD`/descarte) falhar, a ferramenta devolve erro e pede para fechar o desenho **sem salvar**, como os comandos manuais.
 - Cada leitura grava a saída de auditoria em `Documentos\PASB-Diagnostics\<data-hora>\`.
 
+## Ferramentas de modelagem (`advsteel_*`, desde 0.16.0)
+
+Mesmos nomes, parâmetros e respostas do AdvancedSteelMCP, então skills e prompts escritos para o `advance-steel-mcp` funcionam com o `pasb`.
+
+| Grupo | Ferramentas |
+|---|---|
+| Consulta | `advsteel_status`, `advsteel_list_objects`, `advsteel_get_objects`, `advsteel_get_selection`, `advsteel_model_summary`, `advsteel_bill_of_materials` |
+| Criação | `advsteel_create_beam`, `advsteel_create_plate`, `advsteel_create_bolts`, `advsteel_create_anchors`, `advsteel_create_weld` |
+| Alteração | `advsteel_set_properties`, `advsteel_transform_objects`, `advsteel_copy_objects`, `advsteel_delete_objects` (destrutiva), `advsteel_add_beam_feature`, `advsteel_run_numbering` |
+| Vista | `advsteel_select_objects`, `advsteel_set_view`, `advsteel_capture_view` (devolve imagem PNG), `advsteel_send_command` |
+| Catálogo | `advsteel_search_profiles`, `advsteel_list_databases`, `advsteel_db_query` (só SELECT) |
+| API livre | `advsteel_run_csharp` (destrutiva; `dry_run` desfaz tudo), `advsteel_api_help`, `advsteel_reload_plugin` |
+
+- O plugin carrega o `Pasb.Steel.dll` dos bytes, num contexto próprio, no primeiro uso. O Roslyn do `run_csharp` vem da pasta do AutoCAD e não conflita com o do Advance Steel. `advsteel_reload_plugin` recarrega a DLL sem reiniciar.
+- As de criação/alteração rodam no contexto de comando, numa transação: **um passo de desfazer** por chamada, e um erro desfaz a chamada inteira.
+- Se houver um comando do usuário em andamento, a ferramenta recusa ("ocupado com o comando ...") em vez de esperar.
+- Tempo máximo: 10 min (numeração: 30 min). Uma chamada por vez, junto com as `pasb_*`.
+
 ## Instalação
 
 1. Feche o Advance Steel **e** o Claude Code. O instalador recusa se o `Pasb.Mcp.exe` estiver em uso.
@@ -43,7 +63,7 @@ Claude Code ──stdio (JSON-RPC 2.0 / MCP)──► Pasb.Mcp.exe ──TCP 127
    - altera **só** a entrada `pasb` e preserva o resto do arquivo;
    - faz antes uma cópia de segurança `~\.claude.json.pasb-backup-<data-hora>`;
    - se o arquivo não for um JSON válido, não altera nada.
-4. Abra o Claude Code: o servidor `pasb` aparece com as 4 ferramentas.
+4. Abra o Claude Code: o servidor `pasb` aparece com as 5 ferramentas `pasb_*` e as 27 `advsteel_*`. Se o `advance-steel-mcp` antigo também estiver registrado, as ferramentas ficam duplicadas: pode remover o antigo.
 5. No Advance Steel, abra o desenho e clique em **PASB > Conector IA**.
 
 Para remover o registro: `Remover-Conector-IA.cmd`.
@@ -58,6 +78,6 @@ Para remover o registro: `Remover-Conector-IA.cmd`.
 ## Limitações conhecidas
 
 - Uma leitura por vez. Um segundo pedido simultâneo recebe "outro pedido em andamento".
-- Tempo máximo por pedido: 10 minutos.
+- Tempo máximo por pedido: 10 minutos (`advsteel_run_numbering`: 30).
 - Exportação por seleção não está disponível pelo conector, porque exigiria clicar no modelo. O conector exporta sempre o modelo inteiro, filtrado por tipo de objeto.
-- Ferramentas de escrita (criar ou alterar peças) **não existem**, por decisão de projeto.
+- As `pasb_*` continuam somente leitura. As de escrita são as `advsteel_*`.

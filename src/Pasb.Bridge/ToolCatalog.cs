@@ -6,13 +6,16 @@ using System.Text.Json.Nodes;
 namespace Pasb.Bridge;
 
 /// <summary>Uma ferramenta exposta ao assistente de IA.</summary>
-public sealed record ToolDef(string Name, string Title, string Description, JsonObject InputSchema, bool ReadOnly);
+/// <param name="TimeoutSeconds">Tempo máximo de uma chamada (cliente MCP e plugin).</param>
+public sealed record ToolDef(string Name, string Title, string Description, JsonObject InputSchema, bool ReadOnly,
+    bool Destructive = false, int TimeoutSeconds = 600);
 
 /// <summary>
 /// Lista fechada de ferramentas do Conector IA. O servidor MCP publica exatamente esta lista
-/// e o plugin recusa qualquer método fora dela. Nenhuma ferramenta altera o desenho.
+/// e o plugin recusa qualquer método fora dela. As pasb_* só leem o modelo (pasb_export_ifc grava só o arquivo);
+/// as advsteel_* (ToolCatalog.Steel.cs) também criam e alteram objetos.
 /// </summary>
-public static class ToolCatalog
+public static partial class ToolCatalog
 {
     public const string Status = "pasb_status";
     public const string ReadModel = "pasb_read_model";
@@ -20,7 +23,9 @@ public static class ToolCatalog
     public const string ExportIfc = "pasb_export_ifc";
     public const string MaterialList = "pasb_material_list";
 
-    public static readonly IReadOnlyList<ToolDef> All = new[]
+    public static readonly IReadOnlyList<ToolDef> All = PasbTools().Concat(SteelTools()).ToArray();
+
+    private static ToolDef[] PasbTools() => new[]
     {
         new ToolDef(Status, "Status do Advance Steel",
             "Mostra se o Advance Steel está conectado, a versão do plugin PASB, o desenho ativo e a unidade do desenho. Não lê objetos.",
@@ -84,6 +89,9 @@ public static class ToolCatalog
     };
 
     public static ToolDef? Find(string name) => All.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.Ordinal));
+
+    /// <summary>Ferramenta de modelagem (advsteel_*), atendida pelo Pasb.Steel.dll.</summary>
+    public static bool IsSteel(string name) => name.StartsWith(SteelPrefix, StringComparison.Ordinal);
 
     private static JsonObject Schema(JsonObject properties, params string[] required)
     {
