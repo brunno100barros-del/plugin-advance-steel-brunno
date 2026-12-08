@@ -168,13 +168,18 @@ public sealed class BridgeServer : IDisposable
             string method = req["method"]?.GetValue<string>() ?? throw new BridgeException("Pedido sem 'method'.");
             JsonObject p = req["params"] as JsonObject ?? new JsonObject();
             JsonNode? result = await _handler(method, (JsonObject)p.DeepClone(), _cts.Token).ConfigureAwait(false);
-            return new JsonObject { ["id"] = id, ["ok"] = true, ["result"] = result };
+            // Um resultado ainda preso a outro JSON não pode ser anexado: copia (senão a conexão caía sem resposta).
+            if (result?.Parent != null) result = result.DeepClone();
+            return new JsonObject { ["id"] = id?.DeepClone(), ["ok"] = true, ["result"] = result };
         }
-        catch (BridgeException ex) { return new JsonObject { ["id"] = id, ["ok"] = false, ["error"] = ex.Message }; }
-        catch (JsonException) { return new JsonObject { ["id"] = id, ["ok"] = false, ["error"] = "JSON inválido." }; }
-        catch (InvalidOperationException) { return new JsonObject { ["id"] = id, ["ok"] = false, ["error"] = "Campo com tipo inválido." }; }
-        catch (Exception ex) { return new JsonObject { ["id"] = id, ["ok"] = false, ["error"] = "Falha interna: " + ex.GetType().Name + ": " + ex.Message }; }
+        catch (BridgeException ex) { return Fail(id, ex.Message); }
+        catch (JsonException) { return Fail(id, "JSON inválido."); }
+        catch (InvalidOperationException) { return Fail(id, "Campo com tipo inválido."); }
+        catch (Exception ex) { return Fail(id, "Falha interna: " + ex.GetType().Name + ": " + ex.Message); }
     }
+
+    private static JsonObject Fail(JsonNode? id, string error) =>
+        new() { ["id"] = id?.DeepClone(), ["ok"] = false, ["error"] = error };
 
     public void Dispose()
     {

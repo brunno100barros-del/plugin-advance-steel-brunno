@@ -18,6 +18,9 @@
     <Project Path="src/Pasb.IfcImport/Pasb.IfcImport.csproj">
       <Platform Project="x64" />
     </Project>
+    <Project Path="src/Pasb.Steel/Pasb.Steel.csproj">
+      <Platform Project="x64" />
+    </Project>
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Pasb.Diagnostics.Core.Tests/Pasb.Diagnostics.Core.Tests.csproj" />

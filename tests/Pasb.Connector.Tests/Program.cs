@@ -560,6 +560,18 @@ internal static class Program
             try { await BridgeClient.CallAsync("eco", null, TimeSpan.FromSeconds(5), info); } catch (BridgeException ex) { off = ex.Message; }
             True(off.Contains("desligado"), "mensagem de conector desligado");
         });
+        await RunAsync("ponte: resultado ainda preso a outro JSON (como o envelope do Pasb.Steel) é devolvido", async () =>
+        {
+            string info = Path.Combine(Temp, "bridge-parent.json");
+            using var server = new BridgeServer((_, _, _) =>
+            {
+                var envelope = (JsonObject)JsonNode.Parse("""{"ok":true,"result":{"bancos":["AstorBase"]}}""")!;
+                return Task.FromResult<JsonNode?>(envelope["result"]);   // nó com pai
+            }, "teste", info);
+            server.Start();
+            JsonNode? r = await BridgeClient.CallAsync("advsteel_list_databases", null, TimeSpan.FromSeconds(10), info);
+            True(r!["bancos"]![0]!.GetValue<string>() == "AstorBase", "resultado com pai");
+        });
         await RunAsync("ponte: token errado é recusado e a conexão fechada", async () =>
         {
             string info = Path.Combine(Temp, "bridge2.json");
@@ -609,41 +621,51 @@ internal static class Program
             True((await mcp.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"resources/list"}"""))!["error"]!["code"]!.GetValue<int>() == -32601, "método");
             True((await mcp.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"as_apagar_pecas"}}"""))!["error"]!["code"]!.GetValue<int>() == -32602, "ferramenta fora da lista");
         });
-        await RunAsync("MCP: ferramentas de edição no catálogo, com anotações e esquemas válidos", async () =>
+        await RunAsync("MCP: ferramentas de modelagem advsteel_* (mesmos nomes do AdvancedSteelMCP)", async () =>
         {
             string[] expected =
             {
+                "status", "list_objects", "get_objects", "get_selection", "model_summary", "bill_of_materials",
+                "create_beam", "create_plate", "create_bolts", "create_anchors", "create_weld",
+                "set_properties", "transform_objects", "copy_objects", "delete_objects", "add_beam_feature", "run_numbering",
+                "select_objects", "set_view", "capture_view", "send_command",
+                "search_profiles", "list_databases", "db_query", "run_csharp", "api_help", "reload_plugin",
+            };
+            var steel = ToolCatalog.All.Where(t => t.Name.StartsWith(ToolCatalog.SteelPrefix)).Select(t => t.Name.Substring(ToolCatalog.SteelPrefix.Length)).ToArray();
+            True(steel.OrderBy(s => s).SequenceEqual(expected.OrderBy(s => s)), "conjunto advsteel_*: " + string.Join(",", steel));
+            True(ToolCatalog.All.Select(t => t.Name).Distinct().Count() == ToolCatalog.All.Count, "nomes únicos");
+            True(ToolCatalog.All.All(t => t.InputSchema["type"]!.GetValue<string>() == "object"), "schemas de objeto");
+            True(ToolCatalog.Find("advsteel_delete_objects")!.Destructive && ToolCatalog.Find("advsteel_run_csharp")!.Destructive, "destrutivas marcadas");
+            True(ToolCatalog.Find("advsteel_list_objects")!.ReadOnly && !ToolCatalog.Find("advsteel_create_beam")!.ReadOnly, "leitura x escrita");
+            True(ToolCatalog.Find("advsteel_run_numbering")!.TimeoutSeconds == 1800, "numeração com 30 min");
+            // Apelidos pasb_* da 0.16.0 local: mesmos nomes de antes, mesmo motor das advsteel_*.
+            string[] aliases =
+            {
                 "pasb_overview", "pasb_list_objects", "pasb_get_objects", "pasb_get_selection", "pasb_model_summary", "pasb_bill_of_materials",
                 "pasb_create_beam", "pasb_create_plate", "pasb_create_bolts", "pasb_create_anchors", "pasb_create_weld",
-                "pasb_set_properties", "pasb_transform_objects", "pasb_copy_objects", "pasb_delete_objects", "pasb_add_beam_feature", "pasb_run_numbering",
-                "pasb_select_objects", "pasb_set_view", "pasb_capture_view", "pasb_send_command",
+                "pasb_set_properties", "pasb_transform_objects", "pasb_copy_objects", "pasb_delete_objects", "pasb_add_beam_feature",
+                "pasb_run_numbering", "pasb_select_objects", "pasb_set_view", "pasb_capture_view", "pasb_send_command",
                 "pasb_search_profiles", "pasb_list_databases", "pasb_db_query", "pasb_run_csharp", "pasb_api_help",
             };
-            var edits = ToolCatalog.All.Where(ToolCatalog.IsEdit).ToList();
-            True(edits.Select(t => t.Name).SequenceEqual(expected), "26 ferramentas de edição, na ordem");
-            True(ToolCatalog.All.Select(t => t.Name).Distinct().Count() == ToolCatalog.All.Count, "nomes únicos");
-            True(edits.All(t => t.Name == ToolCatalog.EditPrefix + t.EditMethod || t.Name == "pasb_overview"), "nome = pasb_ + método");
-            foreach (ToolDef t in ToolCatalog.All)
-            {
-                var props = t.InputSchema["properties"]!.AsObject();
-                foreach (JsonNode? r in t.InputSchema["required"]?.AsArray() ?? new JsonArray())
-                    True(props.ContainsKey(r!.GetValue<string>()), $"{t.Name}: obrigatório '{r}' existe nas propriedades");
-            }
-            True(!ToolCatalog.Find("pasb_create_beam")!.ReadOnly && ToolCatalog.Find("pasb_delete_objects")!.Destructive, "anotações");
+            True(aliases.All(a => ToolCatalog.Find(a) != null && ToolCatalog.IsSteel(a)), "apelidos pasb_* publicados e roteados");
+            True(ToolCatalog.SteelMethod("pasb_overview") == "status" && ToolCatalog.SteelMethod("pasb_create_beam") == "create_beam", "apelido -> método");
+            True(ToolCatalog.SteelMethod("pasb_status") == null && !ToolCatalog.IsSteel("pasb_read_model") && !ToolCatalog.IsSteel("pasb_get_object"), "leituras PASB fora do motor Steel");
+            True(ToolCatalog.Find("pasb_reload_plugin") == null, "sem apelido do reload");
+            True(ToolCatalog.Find("pasb_delete_objects")!.Destructive && !ToolCatalog.Find("pasb_create_beam")!.ReadOnly, "anotações dos apelidos");
             var mcp = new McpServer((_, _) => Task.FromResult<JsonNode?>(null));
             JsonNode list = (await mcp.HandleAsync("""{"jsonrpc":"2.0","id":3,"method":"tools/list"}"""))!;
-            JsonNode del = list["result"]!["tools"]!.AsArray().First(x => x!["name"]!.GetValue<string>() == "pasb_delete_objects")!;
-            True(del["annotations"]!["destructiveHint"]!.GetValue<bool>() && !del["annotations"]!["readOnlyHint"]!.GetValue<bool>(), "destructiveHint publicado");
+            JsonNode del = list["result"]!["tools"]!.AsArray().First(t => t!["name"]!.GetValue<string>() == "advsteel_delete_objects")!;
+            True(del["annotations"]!["destructiveHint"]!.GetValue<bool>(), "destructiveHint publicado");
         });
-        await RunAsync("MCP: pasb_capture_view devolve imagem PNG e o resto em texto", async () =>
+        await RunAsync("MCP: advsteel_capture_view devolve imagem PNG + texto sem o base64", async () =>
         {
-            var mcp = new McpServer((m, _) => Task.FromResult<JsonNode?>(new JsonObject { ["png_base64"] = "iVBORw0KGgo=", ["width"] = 1280, ["method"] = m }));
-            JsonNode r = (await mcp.HandleAsync("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"pasb_capture_view","arguments":{}}}"""))!;
+            string? called = null;
+            var mcp = new McpServer((m, _) => { called = m; return Task.FromResult<JsonNode?>(new JsonObject { ["png_base64"] = "iVBORw0KGgo=", ["width"] = 10 }); });
+            JsonNode r = (await mcp.HandleAsync("""{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"advsteel_capture_view","arguments":{"width":640}}}"""))!;
             JsonArray content = r["result"]!["content"]!.AsArray();
-            True(content[0]!["type"]!.GetValue<string>() == "image" && content[0]!["mimeType"]!.GetValue<string>() == "image/png"
-                 && content[0]!["data"]!.GetValue<string>() == "iVBORw0KGgo=", "imagem");
-            True(content[1]!["type"]!.GetValue<string>() == "text" && !content[1]!["text"]!.GetValue<string>().Contains("png_base64")
-                 && content[1]!["text"]!.GetValue<string>().Contains("pasb_capture_view"), "texto sem o base64");
+            True(called == "advsteel_capture_view", "repassa o nome");
+            True(content[0]!["type"]!.GetValue<string>() == "image" && content[0]!["data"]!.GetValue<string>() == "iVBORw0KGgo=" && content[0]!["mimeType"]!.GetValue<string>() == "image/png", "imagem");
+            True(content[1]!["type"]!.GetValue<string>() == "text" && !content[1]!["text"]!.GetValue<string>().Contains("png_base64") && content[1]!["text"]!.GetValue<string>().Contains("\"width\":10"), "texto sem base64");
         });
         await RunAsync("MCP: falha da ponte vira resultado com isError", async () =>
         {

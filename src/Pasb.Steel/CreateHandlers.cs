@@ -1,5 +1,3 @@
-// Portado do AdvancedSteelMCP (https://github.com/Shame625/AdvancedSteelMCP), licença MIT. Ver THIRD-PARTY-NOTICES.md.
-#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,7 +7,7 @@ using Autodesk.AdvanceSteel.ConstructionTypes;
 using Autodesk.AdvanceSteel.Geometry;
 using Autodesk.AdvanceSteel.Modelling;
 
-namespace Pasb.Diagnostics.AdvanceSteel.Edicao
+namespace Pasb.Steel
 {
     internal static class CreateHandlers
     {
@@ -66,7 +64,7 @@ namespace Pasb.Diagnostics.AdvanceSteel.Edicao
         {
             if (string.IsNullOrEmpty(beam.ProfSectionName))
                 throw new McpException($"Advance Steel does not know the profile '{requested}'. " +
-                                       "Use pasb_search_profiles and pass the returned 'profile' string.");
+                                       "Use advsteel_search_profiles and pass the returned 'profile' string.");
         }
 
         /// <summary>Web up (local z towards world Z) for horizontal/sloped beams, +X for vertical columns.</summary>

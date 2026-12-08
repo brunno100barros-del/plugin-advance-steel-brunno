@@ -1,5 +1,3 @@
-// Portado do AdvancedSteelMCP (https://github.com/Shame625/AdvancedSteelMCP), licença MIT. Ver THIRD-PARTY-NOTICES.md.
-#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -10,7 +8,7 @@ using Autodesk.AdvanceSteel.Geometry;
 using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 using AcDoc = Autodesk.AutoCAD.ApplicationServices.Document;
 
-namespace Pasb.Diagnostics.AdvanceSteel.Edicao
+namespace Pasb.Steel
 {
     /// <summary>An error meant for the caller (shown without a stack trace).</summary>
     internal sealed class McpException : Exception

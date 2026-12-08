@@ -45,10 +45,6 @@
     <Reference Include="ASModelerMgd"><HintPath>$(AdvsDir)\ASModelerMgd.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="ASProfilesMgd"><HintPath>$(AdvsDir)\ASProfilesMgd.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="ASNetRuntime"><HintPath>$(AdvsDir)\ASNetRuntime.dll</HintPath><Private>False</Private></Reference>
-    <!-- Conector IA, ferramentas de edição (pasta Edicao): catálogos SQL e scripts C#. Todas já vêm com o AutoCAD/Advance Steel. -->
-    <Reference Include="System.Data.SqlClient"><HintPath>$(AdvsDir)\System.Data.SqlClient.dll</HintPath><Private>False</Private></Reference>
-    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(AcadDir)\Microsoft.CodeAnalysis.dll</HintPath><Private>False</Private></Reference>
-    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(AcadDir)\Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>False</Private></Reference>
   </ItemGroup>
 
 </Project>

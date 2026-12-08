@@ -1,5 +1,3 @@
-// Portado do AdvancedSteelMCP (https://github.com/Shame625/AdvancedSteelMCP), licença MIT. Ver THIRD-PARTY-NOTICES.md.
-#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -16,7 +14,7 @@ using AcGe = Autodesk.AutoCAD.Geometry;
 using AcId = Autodesk.AutoCAD.DatabaseServices.ObjectId;
 using AsId = Autodesk.AdvanceSteel.CADLink.Database.ObjectId;
 
-namespace Pasb.Diagnostics.AdvanceSteel.Edicao
+namespace Pasb.Steel
 {
     internal static class ModifyHandlers
     {
@@ -130,7 +128,7 @@ namespace Pasb.Diagnostics.AdvanceSteel.Edicao
                         var (type, name) = Profiles.Split(full);
                         int rc = b.ChangeProfile(type, name);
                         if (b.ProfSectionName != name)
-                            throw new McpException($"Advance Steel refused profile '{type} / {name}' (code {rc}). Use pasb_search_profiles.");
+                            throw new McpException($"Advance Steel refused profile '{type} / {name}' (code {rc}). Use advsteel_search_profiles.");
                     });
                 case "rotation": return With<Beam>(o, b => b.Angle = p.RequireNum(key) * Math.PI / 180);
                 case "ref_axis": return With<Beam>(o, b => b.RefAxis = CreateHandlers.ParseRefAxis(p.RequireStr(key)));
@@ -289,7 +287,7 @@ namespace Pasb.Diagnostics.AdvanceSteel.Edicao
                     return new JsonObject { ["feature"] = Objects.Summary(feature), ["beam"] = Objects.Details(beam) };
                 }
                 default:
-                    throw new McpException("Supported kinds: shorten. For other cuts use pasb_run_csharp.");
+                    throw new McpException("Supported kinds: shorten. For other cuts use advsteel_run_csharp.");
             }
         }
 

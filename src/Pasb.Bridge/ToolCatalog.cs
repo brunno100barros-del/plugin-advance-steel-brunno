@@ -5,17 +5,16 @@ using System.Text.Json.Nodes;
 
 namespace Pasb.Bridge;
 
-/// <summary>
-/// Uma ferramenta exposta ao assistente de IA. <paramref name="EditMethod"/> preenchido = ferramenta de edição
-/// (pasta Edicao do plugin), executada pelo nome do método; vazio = ferramenta de leitura do PASB.
-/// </summary>
+/// <summary>Uma ferramenta exposta ao assistente de IA.</summary>
+/// <param name="TimeoutSeconds">Tempo máximo de uma chamada (cliente MCP e plugin).</param>
 public sealed record ToolDef(string Name, string Title, string Description, JsonObject InputSchema, bool ReadOnly,
-    string? EditMethod = null, bool Destructive = false);
+    bool Destructive = false, int TimeoutSeconds = 600);
 
 /// <summary>
 /// Lista fechada de ferramentas do Conector IA. O servidor MCP publica exatamente esta lista
-/// e o plugin recusa qualquer método fora dela. As de leitura não alteram o desenho; as de edição
-/// (EditTools) criam, alteram e apagam peças, cada chamada num único passo de desfazer.
+/// e o plugin recusa qualquer método fora dela. As pasb_* de leitura do PASB só leem o modelo
+/// (pasb_export_ifc grava só o arquivo); as advsteel_* (ToolCatalog.Steel.cs) também criam e alteram objetos.
+/// As pasb_* de edição (pasb_create_beam, pasb_set_properties...) são apelidos das advsteel_* e usam o mesmo motor.
 /// </summary>
 public static partial class ToolCatalog
 {
@@ -25,9 +24,9 @@ public static partial class ToolCatalog
     public const string ExportIfc = "pasb_export_ifc";
     public const string MaterialList = "pasb_material_list";
 
-    public static readonly IReadOnlyList<ToolDef> All = ReadTools.Concat(EditTools).ToArray();
+    public static readonly IReadOnlyList<ToolDef> All = PasbTools().Concat(SteelTools()).Concat(PasbSteelAliases()).ToArray();
 
-    private static ToolDef[] ReadTools => new[]
+    private static ToolDef[] PasbTools() => new[]
     {
         new ToolDef(Status, "Status do Advance Steel",
             "Mostra se o Advance Steel está conectado, a versão do plugin PASB, o desenho ativo e a unidade do desenho. Não lê objetos.",
@@ -91,6 +90,51 @@ public static partial class ToolCatalog
     };
 
     public static ToolDef? Find(string name) => All.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.Ordinal));
+
+    /// <summary>Ferramenta de modelagem (advsteel_* ou apelido pasb_*), atendida pelo Pasb.Steel.dll.</summary>
+    public static bool IsSteel(string name) => SteelMethod(name) != null;
+
+    public const string PasbOverview = "pasb_overview";
+
+    /// <summary>
+    /// Método do Pasb.Steel.dll que atende a ferramenta, ou null se ela não for de modelagem.
+    /// advsteel_X -> X; pasb_overview -> status; pasb_X -> X quando existe advsteel_X
+    /// (exceto status e reload_plugin, porque pasb_status é a ferramenta de leitura do PASB).
+    /// </summary>
+    public static string? SteelMethod(string name)
+    {
+        if (name.StartsWith(SteelPrefix, StringComparison.Ordinal)) return name.Substring(SteelPrefix.Length);
+        if (name == PasbOverview) return "status";
+        if (!name.StartsWith(PasbPrefix, StringComparison.Ordinal)) return null;
+        string m = name.Substring(PasbPrefix.Length);
+        if (m == "status" || SteelPrefix + m == SteelReload) return null;
+        return All.Any(t => t.Name == SteelPrefix + m) ? m : null;
+    }
+
+    private const string PasbPrefix = "pasb_";
+
+    /// <summary>
+    /// Ferramentas de edição com os nomes pasb_* da 0.16.0 (as skills e o conector "pasb" já usam esses nomes).
+    /// Mesmos schemas das advsteel_*, mesmo motor; pasb_overview corresponde a advsteel_status.
+    /// </summary>
+    private static ToolDef[] PasbSteelAliases()
+    {
+        ToolDef[] steel = SteelTools();
+        return steel
+            .Where(t => t.Name != SteelPrefix + "status" && t.Name != SteelReload)
+            .Select(t => t with
+            {
+                Name = PasbPrefix + t.Name.Substring(SteelPrefix.Length),
+                Description = t.Description.Replace(SteelPrefix, PasbPrefix),
+            })
+            .Append(steel.First(t => t.Name == SteelPrefix + "status") with
+            {
+                Name = PasbOverview,
+                Title = "Visão geral do modelo",
+                Description = steel.First(t => t.Name == SteelPrefix + "status").Description.Replace(SteelPrefix, PasbPrefix),
+            })
+            .ToArray();
+    }
 
     private static JsonObject Schema(JsonObject properties, params string[] required)
     {

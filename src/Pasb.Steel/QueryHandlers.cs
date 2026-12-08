@@ -1,5 +1,3 @@
-// Portado do AdvancedSteelMCP (https://github.com/Shame625/AdvancedSteelMCP), licença MIT. Ver THIRD-PARTY-NOTICES.md.
-#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -16,7 +14,7 @@ using AcDoc = Autodesk.AutoCAD.ApplicationServices.Document;
 using AcEd = Autodesk.AutoCAD.EditorInput;
 using AcId = Autodesk.AutoCAD.DatabaseServices.ObjectId;
 
-namespace Pasb.Diagnostics.AdvanceSteel.Edicao
+namespace Pasb.Steel
 {
     internal static class QueryHandlers
     {
@@ -268,7 +266,7 @@ namespace Pasb.Diagnostics.AdvanceSteel.Edicao
                 ["fastener_rows"] = Json.Array(bolts),
                 ["total_weight_kg"] = Geo.R(totalKg, 1),
                 ["note"] = groupBy == "profile"
-                    ? "Parts are not (all) numbered, so rows are grouped by profile/size/material. Run pasb_run_numbering for position numbers."
+                    ? "Parts are not (all) numbered, so rows are grouped by profile/size/material. Run advsteel_run_numbering for position numbers."
                     : null,
             };
 

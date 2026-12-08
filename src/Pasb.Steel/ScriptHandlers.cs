@@ -1,5 +1,3 @@
-// Portado do AdvancedSteelMCP (https://github.com/Shame625/AdvancedSteelMCP), licença MIT. Ver THIRD-PARTY-NOTICES.md.
-#nullable disable
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -16,7 +14,7 @@ using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 using AcGe = Autodesk.AutoCAD.Geometry;
 using AsId = Autodesk.AdvanceSteel.CADLink.Database.ObjectId;
 
-namespace Pasb.Diagnostics.AdvanceSteel.Edicao
+namespace Pasb.Steel
 {
     /// <summary>What a run_csharp script sees as <c>ctx</c>.</summary>
     public sealed class ScriptContext
@@ -62,7 +60,7 @@ using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 using AcDb = Autodesk.AutoCAD.DatabaseServices;
 using AcEd = Autodesk.AutoCAD.EditorInput;
 using AcGe = Autodesk.AutoCAD.Geometry;
-using Pasb.Diagnostics.AdvanceSteel.Edicao;
+using Pasb.Steel;
 public static class McpScript
 {
     public static object Run(ScriptContext ctx)
@@ -155,7 +153,7 @@ public static class McpScript
             if (Directory.Exists(advs))
                 foreach (string file in Directory.GetFiles(advs, "AS*Mgd.dll").Append(Path.Combine(advs, "ASNetRuntime.dll")))
                     AddFile(Path.GetFileNameWithoutExtension(file), file);
-            AddFile(typeof(ScriptContext).Assembly.GetName().Name, typeof(ScriptContext).Assembly.Location);
+            AddFile("Pasb.Steel", AppContext.GetData("Pasb.Steel.Path") as string);
 
             _references = refs.Values.ToList();
             _referencedAssemblyCount = loaded.Length;
@@ -164,10 +162,10 @@ public static class McpScript
 
         private sealed class ScriptLoadContext : AssemblyLoadContext
         {
-            public ScriptLoadContext() : base("Pasb.Script", isCollectible: true) { }
+            public ScriptLoadContext() : base("Pasb.Steel.Script", isCollectible: true) { }
 
             protected override Assembly Load(AssemblyName name) =>
-                name.Name == typeof(ScriptContext).Assembly.GetName().Name ? typeof(ScriptContext).Assembly : null;
+                name.Name == "Pasb.Steel" ? typeof(ScriptContext).Assembly : null;
         }
 
         /// <summary>Best-effort conversion of script results to JSON.</summary>

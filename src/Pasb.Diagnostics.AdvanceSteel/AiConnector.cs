@@ -28,7 +28,7 @@ namespace Pasb.Diagnostics.AdvanceSteel;
 /// Conector IA (docs/AI-CONNECTOR.md). PASB_CONECTOR_IA liga/desliga a ponte local; o servidor MCP (Pasb.Mcp.exe)
 /// conversa com ela. Cada pedido de leitura vira o comando interno PASB_IA_EXECUTAR, que roda no contexto de comando
 /// do AutoCAD e usa o mesmo caminho validado do PASB_DIAG_ALL (transação descartada, DBMOD conferido).
-/// Nenhuma ferramenta altera o desenho.
+/// As ferramentas advsteel_* (modelagem) são atendidas pelo Pasb.Steel.dll (SteelHost) e podem alterar o desenho.
 /// </summary>
 public sealed class AiConnector
 {
@@ -58,12 +58,12 @@ public sealed class AiConnector
             }
             Start();
             ed?.WriteMessage("\nPASB: Conector IA LIGADO (só aceita conexões deste computador, com token).\n" +
-                             $"PASB: {ToolCatalog.All.Count} ferramentas: leitura, exportação IFC e edição (criar, alterar, apagar, numerar).\n" +
-                             "PASB: cada alteração da IA é um passo de desfazer (Ctrl+Z).\n");
+                             $"PASB: {ToolCatalog.All.Count} ferramentas: pasb_* (leitura e IFC) e advsteel_* (modelagem: criar, alterar, copiar, apagar, numerar, vista, catálogo, C#; também com os nomes pasb_create_*, pasb_set_properties...).\n" +
+                             "PASB: cada alteração é um passo de desfazer (U / Ctrl+Z).\n");
             MessageBox.Show(
                 "Conector IA ligado.\n\nO assistente de IA (Claude Code com o servidor \"pasb\" registrado) agora pode ler o modelo, exportar IFC " +
-                "e também CRIAR, ALTERAR e APAGAR peças.\nCada alteração da IA é um passo de desfazer (Ctrl+Z). Salve o desenho antes de pedir mudanças grandes.\n\n" +
-                "Clique de novo em \"Conector IA\" para desligar.",
+                "e também modelar: criar e alterar vigas, chapas, parafusos, chumbadores e soldas, copiar, apagar, numerar e mudar a vista.\n" +
+                "Cada alteração é um passo de desfazer (U / Ctrl+Z).\n\nClique de novo em \"Conector IA\" para desligar.",
                 "PASB — Conector IA", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (System.Exception ex)
@@ -129,7 +129,7 @@ public sealed class AiConnector
     {
         ToolDef tool = ToolCatalog.Find(method) ?? throw new BridgeException("Ferramenta desconhecida: " + method);
         if (method == ToolCatalog.Status) return await OnMain(Status).ConfigureAwait(false);
-        if (ToolCatalog.IsEdit(tool)) return await RunEdit(tool.EditMethod!, p, ct).ConfigureAwait(false);
+        if (ToolCatalog.IsSteel(method)) return await Steel(tool, p, ct).ConfigureAwait(false);
 
         // Leituras do modelo: uma por vez, no contexto de comando.
         if (!await OneAtATime.WaitAsync(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
@@ -153,83 +153,52 @@ public sealed class AiConnector
     }
 
     /// <summary>
-    /// Ferramentas de edição (pasta Edicao). Rodam na thread principal; as de modo "command" dentro de
-    /// ExecuteInCommandContextAsync (um passo de desfazer, Editor.Command funciona). Uma por vez, como as leituras.
+    /// Ferramentas de modelagem (advsteel_*): uma por vez, executadas pelo Pasb.Steel.dll na thread principal.
+    /// As de escrita rodam no contexto de comando, numa transação: um passo de desfazer, e um erro desfaz tudo.
     /// </summary>
-    private static async Task<JsonNode?> RunEdit(string editMethod, JsonObject p, CancellationToken ct)
+    private static async Task<JsonNode?> Steel(ToolDef tool, JsonObject p, CancellationToken ct)
     {
         if (!await OneAtATime.WaitAsync(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new BridgeException("Outro pedido do Conector IA está em andamento; tente de novo em instantes.");
         try
         {
-            var tcs = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            TimeSpan timeout = TimeSpan.FromSeconds(tool.TimeoutSeconds);
+            if (tool.Name == ToolCatalog.SteelReload)
+                return await OnMain(SteelHost.Reload).WaitAsync(timeout, ct).ConfigureAwait(false);
+
+            string method = ToolCatalog.SteelMethod(tool.Name)!;   // advsteel_X ou apelido pasb_X
+            AdaptSteelParams(method, p);
+            var done = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             int abandoned = 0;
             Control m = _marshal ?? throw new BridgeException("Conector IA não inicializado.");
             m.BeginInvoke(new Action(() =>
             {
-                if (Volatile.Read(ref abandoned) == 1) return;   // quem pediu já desistiu: nunca roda pedido velho
-                try { DispatchEdit(editMethod, p, tcs); }
-                catch (System.Exception ex) { tcs.TrySetException(new BridgeException(Edicao.Entry.Message(ex))); }
+                if (Volatile.Read(ref abandoned) == 1) return;   // quem pediu já desistiu: nunca executa um pedido velho
+                try { SteelHost.Dispatch(method, p.ToJsonString(), done); }
+                catch (BridgeException ex) { done.TrySetException(ex); }
+                catch (System.Exception ex) { done.TrySetException(new BridgeException($"{ex.GetType().Name}: {ex.Message}")); }
             }));
-            try { return await tcs.Task.WaitAsync(JobTimeout, ct).ConfigureAwait(false); }
+            try { return SteelHost.Unwrap(await done.Task.WaitAsync(timeout, ct).ConfigureAwait(false)); }
             catch (TimeoutException)
             {
                 Interlocked.Exchange(ref abandoned, 1);
-                throw new BridgeException("O Advance Steel não respondeu a tempo (janela aberta, comando em andamento ou operação longa). " +
-                                          "Se a operação já tinha começado, ela pode terminar sozinha.");
+                throw new BridgeException($"O Advance Steel não respondeu em {timeout.TotalSeconds:0} s (janela ou comando aberto, ou operação longa). " +
+                                          "Se a operação já tinha começado, ela ainda pode terminar.");
             }
         }
+        catch (TimeoutException) { throw new BridgeException("O Advance Steel não respondeu a tempo (há algum comando ou janela aberta?)."); }
         finally { OneAtATime.Release(); }
     }
 
-    private static void DispatchEdit(string method, JsonObject p, TaskCompletionSource<JsonNode?> tcs)
+    /// <summary>Mesmas conversões que o servidor Python do AdvancedSteelMCP fazia antes de chamar o plugin.</summary>
+    internal static void AdaptSteelParams(string method, JsonObject p)
     {
-        Autodesk.AutoCAD.ApplicationServices.DocumentCollection docs = AcApp.DocumentManager;
-        string mode = Edicao.Entry.Mode(method);
-        if (mode != "none")
-        {
-            AcDoc? doc = docs.MdiActiveDocument;
-            if (doc == null) { tcs.TrySetException(new BridgeException("Nenhum desenho aberto no Advance Steel.")); return; }
-            string busy = doc.CommandInProgress;
-            if (!string.IsNullOrEmpty(busy))
-            {
-                tcs.TrySetException(new BridgeException($"O Advance Steel está ocupado com o comando '{busy}'. Termine-o ou aperte Esc e tente de novo."));
-                return;
-            }
-        }
-
-        void Run()
-        {
-            try { tcs.TrySetResult(Edicao.Entry.Invoke(method, p)); }
-            catch (Edicao.EditException ex) { tcs.TrySetException(new BridgeException(ex.Message)); }
-            catch (System.Exception ex) { tcs.TrySetException(new BridgeException(Edicao.Entry.Message(ex))); }
-        }
-
-        if (mode == "command" && docs.IsApplicationContext)
-        {
-            Autodesk.AutoCAD.ApplicationServices.DocumentCollection.ExecutionResult pending;
-            try
-            {
-                pending = docs.ExecuteInCommandContextAsync(_ => { Run(); return Task.CompletedTask; }, null);
-            }
-            catch (System.Exception)
-            {
-                Run();   // contexto de comando indisponível: roda no contexto de aplicação (o código trava o documento)
-                return;
-            }
-
-            void Finish()
-            {
-                try { pending.GetResult(); }
-                catch (System.Exception ex) { tcs.TrySetException(new BridgeException(Edicao.Entry.Message(ex))); }
-                tcs.TrySetException(new BridgeException("O Advance Steel não executou o pedido."));   // só vale se nada foi definido
-            }
-
-            if (pending.IsCompleted) Finish();
-            else pending.OnCompleted(Finish);
-            return;
-        }
-        Run();
+        if (method != "capture_view") return;
+        bool zoomExtents = p["zoom_extents"] is JsonValue z && z.TryGetValue(out bool ze) && ze;
+        p.Remove("zoom_extents");
+        if (zoomExtents && p["zoom_handles"] is null && p["zoom_box"] is null) p["zoom"] = "extents";
+        // O Pasb.Steel trata a simples presença de clip_to_box como "mudar a vista": false vira ausente.
+        if (p["clip_to_box"] is JsonValue c && c.TryGetValue(out bool clip) && !clip) p.Remove("clip_to_box");
     }
 
     private static Task<JsonNode?> OnMain(Func<JsonNode?> f)
@@ -260,8 +229,9 @@ public sealed class AiConnector
             ["documentSaved"] = doc?.IsNamedDrawing,
             ["drawingUnit"] = doc?.Database.Insunits.ToString(),
             ["tools"] = new JsonArray(ToolCatalog.All.Select(t => (JsonNode)JsonValue.Create(t.Name)!).ToArray()),
-            ["modifiesDrawing"] = false,   // pasb_status em si não altera nada
-            ["editingTools"] = true,       // as ferramentas de edição (pasb_create_*, pasb_set_properties...) alteram
+            ["modifiesDrawing"] = "pasb_* de leitura não alteram o desenho; advsteel_* e seus apelidos pasb_* de criação/alteração sim (um passo de desfazer cada)",
+            ["steelTools"] = SteelHost.IsLoaded ? "carregadas " + SteelHost.LoadedVersion
+                : File.Exists(SteelHost.SteelPath) ? "carregam no primeiro uso" : "FALTA o Pasb.Steel.dll no bundle",
         };
     }
 

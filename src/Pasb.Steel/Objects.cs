@@ -1,5 +1,3 @@
-// Portado do AdvancedSteelMCP (https://github.com/Shame625/AdvancedSteelMCP), licença MIT. Ver THIRD-PARTY-NOTICES.md.
-#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -12,7 +10,7 @@ using AcId = Autodesk.AutoCAD.DatabaseServices.ObjectId;
 using AsId = Autodesk.AdvanceSteel.CADLink.Database.ObjectId;
 using OT = Autodesk.AdvanceSteel.CADAccess.FilerObject.eObjectType;
 
-namespace Pasb.Diagnostics.AdvanceSteel.Edicao
+namespace Pasb.Steel
 {
     /// <summary>Finding Advance Steel objects and turning them into JSON.</summary>
     internal static class Objects
@@ -137,7 +135,7 @@ namespace Pasb.Diagnostics.AdvanceSteel.Edicao
                 }
                 catch (Exception) { }
             }
-            return o ?? throw new McpException($"No Advance Steel object with handle '{handle}'. Use pasb_list_objects to find handles.");
+            return o ?? throw new McpException($"No Advance Steel object with handle '{handle}'. Use advsteel_list_objects to find handles.");
         }
 
         public static List<FilerObject> GetMany(IEnumerable<string> handles)

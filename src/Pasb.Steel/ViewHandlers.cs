@@ -1,5 +1,3 @@
-// Portado do AdvancedSteelMCP (https://github.com/Shame625/AdvancedSteelMCP), licença MIT. Ver THIRD-PARTY-NOTICES.md.
-#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -17,7 +15,7 @@ using AcGe = Autodesk.AutoCAD.Geometry;
 using AcId = Autodesk.AutoCAD.DatabaseServices.ObjectId;
 using AsExtents = Autodesk.AdvanceSteel.Geometry.Extents;
 
-namespace Pasb.Diagnostics.AdvanceSteel.Edicao
+namespace Pasb.Steel
 {
     internal static class ViewHandlers
     {

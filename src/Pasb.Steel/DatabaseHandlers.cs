@@ -1,5 +1,3 @@
-// Portado do AdvancedSteelMCP (https://github.com/Shame625/AdvancedSteelMCP), licença MIT. Ver THIRD-PARTY-NOTICES.md.
-#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -10,7 +8,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Autodesk.AdvanceSteel.Modelling;
 
-namespace Pasb.Diagnostics.AdvanceSteel.Edicao
+namespace Pasb.Steel
 {
     /// <summary>
     /// Read-only access to the Advance Steel SQL LocalDB databases (AstorProfiles, AstorBase, ...),
@@ -191,7 +189,7 @@ namespace Pasb.Diagnostics.AdvanceSteel.Edicao
                 .Take(20).Select(e => e.Name == null || e.Name == e.Key ? e.Key : $"{e.Key} ({e.Name})");
             string hint = string.Join(", ", similar);
             throw new McpException($"Unknown {what} '{value}'. " +
-                                   (hint.Length > 0 ? "Did you mean: " + hint + "?" : $"Valid values are in AstorBase table {table} (pasb_db_query)."));
+                                   (hint.Length > 0 ? "Did you mean: " + hint + "?" : $"Valid values are in AstorBase table {table} (advsteel_db_query)."));
         }
 
         // ---------------------------------------------------------------- profiles
@@ -357,7 +355,7 @@ namespace Pasb.Diagnostics.AdvanceSteel.Edicao
             List<DatabaseHandlers.ProfileHit> similar = DatabaseHandlers.FindProfiles(profile, sectionType, exact: false, max: 8);
             throw new McpException($"Unknown profile '{profile}'" + (sectionType != null ? $" in section type '{sectionType}'" : "") + ". " +
                                    (similar.Count > 0 ? "Similar: " + string.Join("; ", similar.Select(h => $"{h.Name} ({h.Type})")) + "." : "") +
-                                   " Use pasb_search_profiles.");
+                                   " Use advsteel_search_profiles.");
         }
 
         private static string Compact(string s) => new string(s.Where(c => !char.IsWhiteSpace(c)).ToArray());
