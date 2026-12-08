@@ -184,7 +184,7 @@ public sealed class BracingJoint : IRule
         int bp = b.BuildRulePage(Ids.PageBase, -1, dll, "pasb_cv_base.png");
         Check(bp, "a0 - Criar chapa de base", nameof(BracingParams.BasePlate));
         Choice(bp, "Alinhamento", nameof(BracingParams.BaseAlignment), "Na viga de apoio", "Na diagonal");
-        Choice(bp, "Tamanho", nameof(BracingParams.BaseSizeMode), "Automático (compacta: parafuso + borda, encostada nos perfis)", "Manual (a1 x a2)");
+        Choice(bp, "Tamanho", nameof(BracingParams.BaseSizeMode), "Automático (100 x 100, encostada nos perfis)", "Manual (a1 x a2)");
         Num(bp, "a1 - Comprimento (só no tamanho manual)", nameof(BracingParams.BaseLength));
         Num(bp, "a2 - Largura (só no tamanho manual)", nameof(BracingParams.BaseWidth));
         Num(bp, "a3 - Espessura", nameof(BracingParams.BaseThickness));
@@ -200,7 +200,8 @@ public sealed class BracingJoint : IRule
         Num(gp, "b1 - Comprimento", nameof(BracingParams.GussetLength));
         Num(gp, "b2 - Largura", nameof(BracingParams.GussetWidth));
         Num(gp, "b3 - Espessura", nameof(BracingParams.GussetThickness));
-        Num(gp, "b4 - Recuo do clique ao gusset", nameof(BracingParams.GussetSetback));
+        Num(gp, "b4 - Recuo do clique ao gusset (só com b12 = 0)", nameof(BracingParams.GussetSetback));
+        Num(gp, "b12 - Gusset entra na chapa de base (padrão 50; 0 = usa b4)", nameof(BracingParams.GussetOverlap));
         Num(gp, "b7 - Barra apoiada (solda barra x gusset)", nameof(BracingParams.RodBearingOnGusset));
         Num(gp, "b10 - Chanfro da ponta, lado do clique (padrão 10)", nameof(BracingParams.GussetEndChamfer));
         Num(gp, "b11 - Chanfro da outra ponta", nameof(BracingParams.GussetFarChamfer));
