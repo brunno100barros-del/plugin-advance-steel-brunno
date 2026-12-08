@@ -25,7 +25,10 @@ public enum TurnbucklePositionMode { Percent, FromCorner1 }
 public enum BasePlateAlignment { SupportCorner, Diagonal }
 /// <summary>Centered: parafuso no centro do gusset e a chapa de base centrada nele. FromGussetStart: c1 a partir da ponta do gusset (antigo).</summary>
 public enum BoltPlacement { Centered, FromGussetStart }
-/// <summary>Auto: a chapa de base cobre o gusset todo (segue o ângulo da diagonal). Manual: a1 x a2.</summary>
+/// <summary>
+/// Auto: chapa de base compacta, do canto (encostada nos perfis) até o parafuso mais a borda de 1,5 x diâmetro; o gusset
+/// avança para fora da chapa na direção da barra. Manual: a1 x a2.
+/// </summary>
 public enum BasePlateSize { Auto, Manual }
 /// <summary>Em modo mm: a distância vai do ponto clicado até a ponta mais próxima do esticador ou até o centro dele.</summary>
 public enum TurnbuckleReference { NearEnd, Center }
@@ -338,6 +341,55 @@ public static class BracingGeometry
         return list;
     }
 
+    /// <summary>Até onde (mm, a partir da face) um perfil perto do canto puxa a chapa de base para encostar nele.</summary>
+    public const double SnapReach = 150;
+
+    /// <summary>Vigas cujo banzo fica a até <paramref name="reach"/> mm do canto (além da meia largura).</summary>
+    public static List<SupportStrip> SupportsNear(V3 corner, IReadOnlyList<SupportStrip> supports, double reach)
+    {
+        var list = new List<SupportStrip>();
+        foreach (SupportStrip s in supports)
+        {
+            V3 d = new V3(s.Dir.X, s.Dir.Y, 0);
+            if (d.Length < 1e-9) continue;
+            V3 perp = V3.Cross(new V3(0, 0, 1), d.Unit);
+            double off = Math.Abs(V3.Dot(new V3(corner.X - s.Origin.X, corner.Y - s.Origin.Y, 0), perp));
+            if (off <= s.HalfWidth + reach) list.Add(s);
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Leva o canto <paramref name="cc"/> da chapa (que cresce para +X e +Y) até as faces dos perfis próximos que ficam na
+    /// cota da chapa, ao lado dela (ex.: a terça): um perfil paralelo a X fixa a borda em Y, um paralelo a Y fixa a borda em X.
+    /// Viga em que a chapa só se apoia (sem choque na cota) não puxa. Só perfis do lado de fora do painel (o centro deles não
+    /// passa do canto para dentro). Devolve o canto e os perfis usados.
+    /// </summary>
+    public static (V3 corner, List<SupportStrip> used) SnapToFaces(V3 cc, V3 X, V3 Y, IReadOnlyList<SupportStrip> near, double bottom, double top, double reach = SnapReach)
+    {
+        double? dx = null, dy = null;
+        SupportStrip? sx = null, sy = null;
+        foreach (SupportStrip s in near)
+        {
+            if (!Collides(s, bottom, top)) continue;
+            V3 d = new V3(s.Dir.X, s.Dir.Y, 0).Unit;
+            V3 rel = new(s.Origin.X - cc.X, s.Origin.Y - cc.Y, 0);
+            // Paralelo a X: borda da chapa em Y. Paralelo a Y: borda em X.
+            foreach (var (along, across, isX) in new[] { (X, Y, false), (Y, X, true) })
+            {
+                if (Math.Abs(V3.Dot(d, along)) < 0.98) continue;
+                double center = V3.Dot(rel, across), face = center + s.HalfWidth;
+                if (center > 1 || Math.Abs(face) > reach) continue;   // perfil dentro do painel, ou longe demais
+                if (isX) { if (dx is null || Math.Abs(face) < Math.Abs(dx.Value)) { dx = face; sx = s; } }
+                else if (dy is null || Math.Abs(face) < Math.Abs(dy.Value)) { dy = face; sy = s; }
+            }
+        }
+        var used = new List<SupportStrip>();
+        if (sx != null) used.Add(sx);
+        if (sy != null && sy != sx) used.Add(sy);
+        return (cc + X * (dx ?? 0) + Y * (dy ?? 0), used);
+    }
+
     /// <summary>A chapa bate na viga ou encosta nela (até 2 mm acima ou abaixo da seção).</summary>
     public static bool Touches(SupportStrip s, double bottom, double top) => Math.Min(top, s.ZMax) - Math.Max(bottom, s.ZMin) > -2;
 
@@ -436,6 +488,7 @@ public static class BracingGeometry
             V3[] gq = { At(gs, -p.GussetWidth / 2, baseTop), At(gs, p.GussetWidth / 2, baseTop), At(ge, -p.GussetWidth / 2, baseTop), At(ge, p.GussetWidth / 2, baseTop) };
             bool auto = p.BaseSizeMode == BasePlateSize.Auto;
             int? basePl = null;
+            var snapped = new List<SupportStrip>();   // perfis em que a chapa de base foi encostada (também recebem solda)
             if (p.BasePlate)
             {
                 BracingPart bpPart;
@@ -449,21 +502,36 @@ public static class BracingGeometry
                 {
                     // Alinhada à viga de apoio (a que bate na chapa; senão a mais próxima) ou à UCS, com o canto no clique,
                     // crescendo para dentro do painel.
-                    SupportStrip? prim = here.OrderByDescending(sp => Collides(sp, baseBottom, baseTop)).FirstOrDefault();
+                    List<SupportStrip> near = SupportsNear(corner, supports, SnapReach);
+                    SupportStrip? prim = here.OrderByDescending(sp => Collides(sp, baseBottom, baseTop)).FirstOrDefault()
+                        ?? near.Where(sp => Touches(sp, baseBottom, baseTop)).FirstOrDefault();
                     V3 ax = prim != null ? new V3(prim.Dir.X, prim.Dir.Y, 0).Unit : new V3(1, 0, 0);
                     V3 ay = V3.Cross(zA, ax);
                     V3 X = ax * (V3.Dot(uIn, ax) >= 0 ? 1 : -1), Y = ay * (V3.Dot(uIn, ay) >= 0 ? 1 : -1);
-                    // Canto no clique; centrada: o canto "do clique" recua para o centro da chapa cair no centro do gusset.
-                    V3 cc = new(corner.X, corner.Y, baseTop);
+                    // Canto da chapa: o clique levado até as faces dos perfis do canto (banzo e terça), sem folga.
+                    V3 cc;
+                    (cc, snapped) = SnapToFaces(new V3(corner.X, corner.Y, baseTop), X, Y, near, baseBottom, baseTop);
                     double bl = p.BaseLength, bw = p.BaseWidth;
+                    V3 c0;
                     if (auto)
                     {
-                        // Centrada: o dobro do maior afastamento do gusset ao centro; com o canto no clique: até a ponta do gusset.
-                        bl = centered ? 2 * gq.Max(q => Math.Abs(V3.Dot(q - gussetCenter, X))) : gq.Max(q => V3.Dot(q - cc, X));
-                        bw = centered ? 2 * gq.Max(q => Math.Abs(V3.Dot(q - gussetCenter, Y))) : gq.Max(q => V3.Dot(q - cc, Y));
-                        bl = Math.Max(100, RoundUp(bl)); bw = Math.Max(100, RoundUp(bw));
+                        // Compacta: do canto até o parafuso + borda de 1,5 x diâmetro (sem parafuso: até o começo do gusset
+                        // + 10 mm). O gusset avança para fora da chapa, na direção da barra.
+                        double edge = Math.Max(1.5 * p.BoltDiameter, 20);
+                        if (p.Bolt)
+                        {
+                            bl = V3.Dot(boltPt - cc, X) + edge;
+                            bw = V3.Dot(boltPt - cc, Y) + edge;
+                        }
+                        else
+                        {
+                            bl = gq.Take(2).Max(q => V3.Dot(q - cc, X)) + 10;
+                            bw = gq.Take(2).Max(q => V3.Dot(q - cc, Y)) + 10;
+                        }
+                        bl = Math.Max(60, RoundUp(bl)); bw = Math.Max(60, RoundUp(bw));
+                        c0 = cc;
                     }
-                    V3 c0 = centered ? gussetCenter - X * (bl / 2) - Y * (bw / 2) : cc;
+                    else c0 = centered ? gussetCenter - X * (bl / 2) - Y * (bw / 2) : cc;
                     V3[] poly = { c0, c0 + X * bl, c0 + X * bl + Y * bw, c0 + Y * bw };
                     if (V3.Cross(X, Y).Z < 0) Array.Reverse(poly, 1, 3);   // sempre anti-horário visto de cima
                     bpPart = new BracingPart
@@ -488,7 +556,7 @@ public static class BracingGeometry
                 double bottom = p.BasePlate ? baseBottom : gussetBottom, top = p.BasePlate ? baseTop : gussetTop;
                 V3[] pg = parts[onBeam].Polygon;
                 V3 mid = pg.Aggregate(new V3(0, 0, 0), (acc, q) => acc + q) * (1.0 / pg.Length);
-                foreach (SupportStrip sp in here.Where(sp => Touches(sp, bottom, top)))
+                foreach (SupportStrip sp in here.Where(sp => Touches(sp, bottom, top)).Concat(snapped).Distinct())
                     parts.Add(new BracingPart
                     {
                         Kind = BracingPartKind.Weld, Diagonal = diag, Role = "Solda na estrutura", Origin = new V3(mid.X, mid.Y, bottom),

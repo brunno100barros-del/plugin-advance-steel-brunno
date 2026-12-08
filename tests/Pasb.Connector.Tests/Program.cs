@@ -333,7 +333,15 @@ internal static class Program
                 V3 gc = Mid(r.Parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon), bc = Mid(r.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon);
                 True(Near(S(bolt.Origin), 134.5) && Near(N(bolt.Origin), 0), $"{al}: parafuso no centro do gusset (134,5)");
                 True(Near(S(gc), S(bolt.Origin)) && Near(N(gc), N(bolt.Origin)), $"{al}: centro do gusset = parafuso");
-                True(Near(S(bc), S(bolt.Origin)) && Near(N(bc), N(bolt.Origin)), $"{al}: centro da chapa de base = parafuso");
+                if (al == BasePlateAlignment.Diagonal)
+                    True(Near(S(bc), S(bolt.Origin)) && Near(N(bc), N(bolt.Origin)), $"{al}: centro da chapa de base = parafuso");
+                else
+                {
+                    // Compacta: canto no clique, parafuso dentro com pelo menos 1,5 x diâmetro das bordas de fora.
+                    V3[] bpoly = r.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
+                    True(bpoly.Any(q => Near(q.X, a.X) && Near(q.Y, a.Y)), $"{al}: canto da chapa no clique");
+                    True(bpoly.Max(q => q.X) - bolt.Origin.X >= 19.05 - 1e-6 && bpoly.Max(q => q.Y) - bolt.Origin.Y >= 19.05 - 1e-6, $"{al}: borda depois do parafuso");
+                }
             }
             var q = new BracingParams { Diagonals = BracingDiagonals.Diagonal1, TurnbuckleMode = TurnbucklePositionMode.FromCorner1, TurnbuckleReference = TurnbuckleReference.Center, TurnbucklePosition = 1079.8, BoltOffsetAlong = -20, BoltOffsetAcross = 10 };
             var bolts = BracingGeometry.Build(a, b, q).Parts.Where(x => x.Kind == BracingPartKind.Bolt).OrderBy(x => S(x.Origin)).ToList();
@@ -352,17 +360,28 @@ internal static class Program
             True(bp.Any(q => q.X == 0 && q.Y == 0), "canto do clique inteiro");
             True(parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon.Length == 6, "gusset com os 2 cantos da ponta chanfrados (10 mm)");
         });
-        Run("contraventamento: chapa de base automática segue o ângulo e o chanfro não chega no parafuso", () =>
+        Run("contraventamento: chapa de base automática compacta (parafuso + borda) e o chanfro não chega no parafuso", () =>
         {
             var a = new V3(0, 0, 0); var b = new V3(4000, 3000, 0);   // diagonal a 36,87°
             BracingPart Base(BracingParams q) => BracingGeometry.Build(a, b, q).Parts.First(x => x.Kind == BracingPartKind.BasePlate);
+            // Parafuso a 54,5 + 30 = 84,5 da ponta → (67,6; 50,7) + borda de 20 → 87,6 x 70,7 → 90 x 80.
             var c1 = Base(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BoltPlacement = BoltPlacement.FromGussetStart, BaseChamfer3 = 0, GussetEndChamfer = 0 }).Polygon;
-            True(Math.Abs(c1.Max(q => q.X) - 190) < 1e-6 && Math.Abs(c1.Max(q => q.Y) - 150) < 1e-6, $"canto no clique: chapa até a ponta do gusset (190 x 150): {c1.Max(q => q.X)} x {c1.Max(q => q.Y)}");
-            var cc = Base(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0 }).Polygon;
+            True(Math.Abs(c1.Max(q => q.X) - 90) < 1e-6 && Math.Abs(c1.Max(q => q.Y) - 80) < 1e-6, $"c1: chapa do canto até o parafuso + borda (90 x 80): {c1.Max(q => q.X)} x {c1.Max(q => q.Y)}");
+            // Parafuso no centro do gusset: 134,5 → (107,6; 80,7) + 20 → 130 x 110; o gusset (até 214,5) sai da chapa.
+            BracingResult rc = BracingGeometry.Build(a, b, new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0 });
+            var cc = rc.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
             double w = cc.Max(q => q.X) - cc.Min(q => q.X), h = cc.Max(q => q.Y) - cc.Min(q => q.Y);
-            True(Math.Abs(w - 160) < 1e-6 && Math.Abs(h - 140) < 1e-6, $"centrada: cobre o gusset (160 x 140): {w} x {h}");
+            True(Math.Abs(w - 130) < 1e-6 && Math.Abs(h - 110) < 1e-6 && cc.Min(q => q.X) == 0 && cc.Min(q => q.Y) == 0, $"compacta, canto no clique (130 x 110): {w} x {h}");
+            True(rc.Parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon.Max(q => q.X) > w + 30, "gusset avança para fora da chapa");
             var steep = BracingGeometry.Build(a, new V3(3000, 4000, 0), new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0 }).Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
-            True(Math.Abs(steep.Max(q => q.X) - steep.Min(q => q.X) - 140) < 1e-6 && Math.Abs(steep.Max(q => q.Y) - steep.Min(q => q.Y) - 160) < 1e-6, "ângulo trocado: medidas trocadas (140 x 160)");
+            True(Math.Abs(steep.Max(q => q.X) - steep.Min(q => q.X) - 110) < 1e-6 && Math.Abs(steep.Max(q => q.Y) - steep.Min(q => q.Y) - 130) < 1e-6, "ângulo trocado: medidas trocadas (110 x 130)");
+            // Terça ao lado do canto (paralela a Y, na cota da chapa, face 42 mm antes do clique): a chapa encosta nela.
+            var purlin = new SupportStrip(new V3(-79.5, 0, 0), new V3(0, 1, 0), 37.5, 3, -200, 0);
+            BracingResult rp = BracingGeometry.Build(a, b, new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0 }, new[] { purlin });
+            var pp = rp.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
+            // 42 + 107,6 + 20 = 169,6 → 170: de -42 a 128.
+            True(Math.Abs(pp.Min(q => q.X) - (-42)) < 1e-6 && Math.Abs(pp.Max(q => q.X) - 128) < 1e-6, $"encostada na face da terça (x de -42 a 128): {pp.Min(q => q.X)}..{pp.Max(q => q.X)}");
+            True(rp.Parts.Any(x => x.Kind == BracingPartKind.Weld && x.SupportTag == 3), "solda da chapa na terça");
             var big = BracingGeometry.Build(a, b, new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 500 });
             var bolt = big.Parts.First(x => x.Kind == BracingPartKind.Bolt).Origin;
             var bp = big.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;

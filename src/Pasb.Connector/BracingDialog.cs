@@ -107,7 +107,7 @@ public sealed class BracingDialog : Form
         Text_(c1, "Material das chapas", () => p.PlateMaterial, v => p.PlateMaterial = v);
         Section(c1, "Chapa de base + parafuso");
         Check(c1, "Chapa de base", () => p.BasePlate, v => p.BasePlate = v);
-        Choice(c1, "Tamanho", new[] { "Automático (cobre o gusset)", "Manual (comprimento x largura)" }, () => (int)p.BaseSizeMode, v => p.BaseSizeMode = (BasePlateSize)v);
+        Choice(c1, "Tamanho", new[] { "Automático (compacta, encostada nos perfis)", "Manual (comprimento x largura)" }, () => (int)p.BaseSizeMode, v => p.BaseSizeMode = (BasePlateSize)v);
         Num(c1, "Espessura", () => p.BaseThickness, v => p.BaseThickness = v);
         Num(c1, "Comprimento", () => p.BaseLength, v => p.BaseLength = v);
         Num(c1, "Largura", () => p.BaseWidth, v => p.BaseWidth = v);
