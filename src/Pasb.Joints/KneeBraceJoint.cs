@@ -170,7 +170,7 @@ public sealed class KneeBraceJoint : IRule
             Log($"--- recalculando: terça {purlin.Handle}, banzo {chord.Handle}");
             if (!SetPurlinFrame(purlin, chord)) { jnt.SetCreatedObjects(created, false); return; }
             var (webY, webOut, z0, z1) = MeasurePurlin(purlin);
-            var (cxMin, cxMax, czMin, czMax) = MeasureChord(chord);
+            var (cxMin, cxMax, czMin, czMax) = MeasureChord(chord, _o + _y * webY);
             AngleSize leg = MeasureAngle(_p.BraceProfile, out bool isAngle);
 
             var res = new KneeResult();
@@ -254,13 +254,24 @@ public sealed class KneeBraceJoint : IRule
         return atMin ? (y0, -1, z0, z1) : (y1, 1, z0, z1);
     }
 
-    /// <summary>Banzo: X (ao longo da terça) e Z (mundo) das faces da seção.</summary>
-    private (double xMin, double xMax, double zMin, double zMax) MeasureChord(Beam chord)
+    /// <summary>
+    /// Banzo: X (ao longo da terça) e Z (mundo) das faces da seção, no plano da chapa ("at" = ponto no plano da alma da
+    /// terça). A seção vem no início do banzo; cada vértice é levado ao longo do banzo até a posição horizontal de "at",
+    /// senão um banzo inclinado (pontas da tesoura) deixa a chapa no Z do início dele, solta no ar.
+    /// </summary>
+    private (double xMin, double xMax, double zMin, double zMax) MeasureChord(Beam chord, V3 at)
     {
         using ProfileType prof = chord.GetProfType();
         AsMatrix m = chord.GetMatProfToWCS();
+        V3 cd = V(chord.GetPointAtEnd()) - V(chord.GetPointAtStart());
+        var cdh = new V3(cd.X, cd.Y, 0);
+        double cdh2 = V3.Dot(cdh, cdh);
         double xl = double.MaxValue, xh = double.MinValue, zl = double.MaxValue, zh = double.MinValue;
-        void Add(V3 q) { double x = V3.Dot(q - _o, _x); xl = Math.Min(xl, x); xh = Math.Max(xh, x); zl = Math.Min(zl, q.Z); zh = Math.Max(zh, q.Z); }
+        void Add(V3 q)
+        {
+            if (cdh2 > 1e-9) q = q + cd * (V3.Dot(new V3(at.X - q.X, at.Y - q.Y, 0), cdh) / cdh2);
+            double x = V3.Dot(q - _o, _x); xl = Math.Min(xl, x); xh = Math.Max(xh, x); zl = Math.Min(zl, q.Z); zh = Math.Max(zh, q.Z);
+        }
         if (prof.GetOuterAugPolygon(false, 0.1, false, out Autodesk.AdvanceSteel.Geometry.Polyline3d poly) && poly != null)
         {
             poly.GetApproxVertices(out AsPoint[] verts);
@@ -272,8 +283,7 @@ public sealed class KneeBraceJoint : IRule
             foreach (double y in new[] { min.y, max.y })
                 foreach (double x in new[] { min.x, max.x }) Add(V(new AsPoint(x, y, 0).TransformBy(m)));
         }
-        // A seção é medida no início do banzo; o banzo inferior é horizontal, então o Z vale em qualquer ponto.
-        Log($"banzo: X {xl:0.#}..{xh:0.#}, Z {zl:0.#}..{zh:0.#}");
+        Log($"banzo: X {xl:0.#}..{xh:0.#}, Z {zl:0.#}..{zh:0.#} (no cruzamento com a terça)");
         return (xl, xh, zl, zh);
     }
 

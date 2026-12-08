@@ -514,15 +514,39 @@ internal static class Program
             KneePart brace = r.Parts.First(x => x.Kind == KneePartKind.Brace && x.Side == 1);
             KneePart pt = r.Parts.First(x => x.Id == "MF_P_PT"), pc = r.Parts.First(x => x.Id == "MF_P_PC");
             True(Math.Abs(pt.Origin.X - 600) < 1e-9 && Math.Abs(pt.Origin.Y - 63.5) < 1e-9 && pt.Origin.Z == 0, "parafuso na alma: 600 do eixo, meio da alma, na face externa");
-            True(Math.Abs(pc.Origin.X - 140) < 1e-9 && Math.Abs(pc.Origin.Y - (-440)) < 1e-9, "parafuso da chapa: 90 da face do banzo, 60 acima do topo");
+            True(Math.Abs(pc.Origin.X - 110) < 1e-9 && Math.Abs(pc.Origin.Y - (-455)) < 1e-9, "parafuso da chapa: 60 da face do banzo, 45 acima do topo");
+            True(pt.Count == 1 && pc.Count == 1, "1 parafuso de cada lado por padrão");
             True(pt.Connects.Contains("purlin") && pc.Connects.Contains("plate"), "parafusos ligam terça e chapa");
             True(brace.LegB.Z == 1 && Math.Abs(brace.HeelStart.Z) < 1e-9, "aba encostada no plano da alma, a outra saindo para fora (nunca por baixo da terça)");
             V3 d = (brace.End - brace.Start).Unit;
             True(Math.Abs((brace.End - pt.Origin).Length - 25) < 1e-9 && Math.Abs((pc.Origin - brace.Start).Length - 25) < 1e-9, "25 mm do furo às pontas");
             True(Math.Abs(V3.Dot(brace.HeelStart - brace.Start, d)) < 1e-9 && Math.Abs((brace.HeelStart - brace.Start).Length - 22) < 1e-9, "furação automática 22 (55% da aba de 40)");
             KneePart plate = r.Parts.First(x => x.Id == "MF_P_CH");
-            True(plate.Polygon.Min(q => q.X) == 50 && plate.Polygon.Min(q => q.Y) == -540 && plate.Polygon.Max(q => q.Y) == -380, "chapa da face do banzo, da base do banzo até 120 acima do topo");
+            True(plate.Polygon.Min(q => q.X) == 50 && plate.Polygon.Max(q => q.X) == 170 && plate.Polygon.Min(q => q.Y) == -540 && plate.Polygon.Max(q => q.Y) == -410,
+                "chapa 120 a partir da face do banzo, da base do banzo até 90 acima do topo");
             True(plate.Polygon.Length == 5, "chapa com chanfro");
+            True(r.Notes.All(n => !n.Contains("aumentada")), "chapa padrão não cresce: " + string.Join("; ", r.Notes));
+
+            // Mais parafusos na chapa: ela cresce até caber o último furo (borda mínima 1,5 x 12 = 18, também no chanfro).
+            var p3 = new KneeBraceParams { Sides = KneeSides.Positive, PlateBoltCount = 3, PlateBoltSpacing = 45 };
+            var r3 = new KneeResult();
+            KneeBraceGeometry.BuildSide(p3, m, 1, r3);
+            True(r3.Errors.Count == 0, "3 parafusos na chapa sem erro: " + string.Join("; ", r3.Errors));
+            KneePart pc3 = r3.Parts.Single(x => x.Id == "MF_P_PC");
+            KneePart pl3 = r3.Parts.Single(x => x.Id == "MF_P_CH");
+            V3 d3 = (r3.Parts.Single(x => x.Kind == KneePartKind.Brace).End - r3.Parts.Single(x => x.Kind == KneePartKind.Brace).Start).Unit;
+            V3 last = pc3.Origin + d3 * pc3.Spacing;
+            double pu1 = pl3.Polygon.Max(q => q.X), pv1 = pl3.Polygon.Max(q => q.Y);
+            True(pc3.Count == 3 && last.X + 18 <= pu1 + 1e-6 && last.Y + 18 <= pv1 + 1e-6, $"último furo dentro da chapa ({last.X:0.#},{last.Y:0.#} em {pu1:0.#},{pv1:0.#})");
+            True(r3.Notes.Any(n => n.Contains("aumentada")), "aviso de chapa aumentada");
+
+            // Configuração salva antes (versão 1, chapa 180 e 2 parafusos) volta ao padrão novo só na chapa e nos parafusos.
+            string old = "{\"SchemaVersion\":1,\"PurlinBoltDistance\":800,\"PlateLength\":180,\"PlateHeight\":120,\"PurlinBoltCount\":2,\"PlateBoltCount\":2}";
+            KneeBraceParams mig = KneeBraceParams.FromJson(old);
+            True(mig.PlateLength == 120 && mig.PlateHeight == 90 && mig.PurlinBoltCount == 1 && mig.PlateBoltCount == 1 && mig.PurlinBoltDistance == 800
+                && mig.SchemaVersion == KneeBraceParams.CurrentSchema, "configuração antiga migrada");
+            KneeBraceParams keep = KneeBraceParams.FromJson(new KneeBraceParams { PlateBoltCount = 2 }.ToJson());
+            True(keep.PlateBoltCount == 2, "configuração nova mantém 2 parafusos escolhidos");
             True(r.Parts.Count(x => x.Kind == KneePartKind.Weld) == 2, "uma solda por chapa");
 
             var p2 = new KneeBraceParams { Sides = KneeSides.Negative, PurlinBoltCount = 2, PlateChamfer = 0, PlateBelowTop = 10 };
