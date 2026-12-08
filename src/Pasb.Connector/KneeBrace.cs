@@ -36,6 +36,12 @@ public sealed class KneeBraceParams
     public double PurlinBoltDistance { get; set; } = 600;
     /// <summary>Altura do parafuso na alma, a partir da face de baixo da terça (0 = meio da alma).</summary>
     public double PurlinBoltHeight { get; set; } = 0;
+    /// <summary>
+    /// Mão francesa e chapa num plano vertical que encosta na alma da terça na altura do parafuso. Em terça girada
+    /// (perpendicular a um banzo superior inclinado) o pé cai no nó do montante, e não deslocado pela inclinação da alma.
+    /// Desmarcado = no plano da alma da terça (comportamento antigo).
+    /// </summary>
+    public bool VerticalBrace { get; set; } = true;
 
     // 2 - Mão francesa
     public string BraceProfile { get; set; } = "Angle_eq DIN18800-1#@§@#L40X4";

@@ -118,6 +118,7 @@ public sealed class KneeBraceJoint : IRule
         Choice(g, "1 - Lados da tesoura", nameof(KneeBraceParams.Sides), "Os dois lados", "Só no sentido da terça (+)", "Só no sentido contrário (-)");
         Num(g, "2 - Eixo da tesoura ao parafuso na terça", nameof(KneeBraceParams.PurlinBoltDistance));
         Num(g, "3 - Altura do parafuso na alma (0 = meio)", nameof(KneeBraceParams.PurlinBoltHeight));
+        Check(g, "4 - Mão francesa na vertical (pé no nó do montante)", nameof(KneeBraceParams.VerticalBrace));
 
         int m = b.BuildRulePage(KneeIds.PageBrace, -1, dll, "pasb_mf_barra.png");
         Profile(m, "1 - Perfil da mão francesa", nameof(KneeBraceParams.BraceProfile));
@@ -160,6 +161,7 @@ public sealed class KneeBraceJoint : IRule
     public void CreateObjects()
     {
         if (DatabaseManager.Open(JointId) is not IJoint jnt) return;
+        _sig = null;   // parâmetros podem ter mudado desde o último cálculo (Load)
         var created = new List<CreatedObjectInformation>();
         bool ok = true;
         try
@@ -170,7 +172,9 @@ public sealed class KneeBraceJoint : IRule
             Log($"--- recalculando: terça {purlin.Handle}, banzo {chord.Handle}");
             if (!SetPurlinFrame(purlin, chord)) { jnt.SetCreatedObjects(created, false); return; }
             var (webY, webOut, z0, z1) = MeasurePurlin(purlin);
-            var (cxMin, cxMax, czMin, czMax) = MeasureChord(chord, _o + _y * webY);
+            // Altura do parafuso na alma: com a mão francesa vertical, é nessa altura que o plano dela toca a alma.
+            double vBolt = _p.PurlinBoltHeight > 0 ? _p.PurlinBoltHeight : (z1 - z0) / 2;
+            var (cxMin, cxMax, czMin, czMax) = MeasureChord(chord, _o + _y * webY + _z * (z0 + vBolt));
             AngleSize leg = MeasureAngle(_p.BraceProfile, out bool isAngle);
 
             var res = new KneeResult();
@@ -180,6 +184,21 @@ public sealed class KneeBraceJoint : IRule
                 // Sistema do lado: origem na face externa da alma, no plano da tesoura, na face de baixo da terça.
                 V3 u = _x * side, v = _z, w = _y * webOut;
                 V3 o = _o + _y * webY + _z * z0;
+                if (_p.VerticalBrace)
+                {
+                    // Plano vertical que contém a linha da terça e toca a face da alma na altura do parafuso: em terça
+                    // girada a alma é inclinada e o pé da mão francesa escorregaria para longe do nó do montante.
+                    var up = new V3(0, 0, 1);
+                    V3 vv = up - u * V3.Dot(up, u);
+                    if (vv.Length > 1e-6)
+                    {
+                        v = vv.Unit;
+                        V3 ww = w - v * V3.Dot(w, v) - u * V3.Dot(w, u);
+                        w = ww.Unit;
+                        V3 onWeb = _o + _y * webY + _z * (z0 + vBolt);
+                        o = onWeb - v * vBolt;
+                    }
+                }
                 frames[side] = (o, u, v, w);
                 double face = side > 0 ? cxMax : -cxMin;
                 double vTop = (czMax - o.Z) / v.Z, vBot = (czMin - o.Z) / v.Z;
@@ -191,6 +210,7 @@ public sealed class KneeBraceJoint : IRule
             foreach (string note in res.Notes) Log("aviso: " + note);
             if (res.Errors.Count > 0) ok = false;
             else { ok = Create(res, frames, purlin, chord, isAngle, created); SaveLastSettings(); }
+            Log($"parâmetros {ParamSignature()}: {_p.BraceProfile}, chapa {_p.PlateThickness} ({_p.PlateLength} x {_p.PlateHeight}), parafusos {_p.PurlinBoltCount}/{_p.PlateBoltCount}");
         }
         catch (Exception ex) { ok = false; Log("falha: " + ex); }
         jnt.SetCreatedObjects(created, ok);
@@ -381,12 +401,16 @@ public sealed class KneeBraceJoint : IRule
         return ok;
     }
 
-    private static CreatedObjectInformation Info(FilerObject o, string id) => new()
+    /// <summary>JointTransferId com a assinatura dos parâmetros (ver <see cref="JointSignature"/>).</summary>
+    private CreatedObjectInformation Info(FilerObject o, string id) => new()
     {
         CreatedObject = o,
-        JointTransferId = id,
+        JointTransferId = JointSignature.Id(id, ParamSignature()),
         Attributes = Array.Empty<eObjectsAttribute>(),
     };
+
+    private string? _sig;
+    private string ParamSignature() => _sig ??= JointSignature.Of(_p.ToJson());
 
     private static V3 ToW((V3 o, V3 u, V3 v, V3 w) f, V3 l) => f.o + f.u * l.X + f.v * l.Y + f.w * l.Z;
     private static V3 DirW((V3 o, V3 u, V3 v, V3 w) f, V3 l) => f.u * l.X + f.v * l.Y + f.w * l.Z;
