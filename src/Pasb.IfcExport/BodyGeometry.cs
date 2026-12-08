@@ -26,10 +26,11 @@ internal sealed class BodyGeometry
     /// <summary>Quantas geometrias de parafuso diferentes foram gravadas (IfcRepresentationMap).</summary>
     public int MapCount => _maps.Count;
 
-    /// <summary>Representação "Body" com o corpo inteiro, em metros, coordenadas do modelo.</summary>
-    public int Tessellation(NeutralMesh mesh, double s)
+    /// <summary>Representação "Body" com o corpo inteiro, em metros, coordenadas do modelo. style: IfcSurfaceStyle da cor (ou nulo).</summary>
+    public int Tessellation(NeutralMesh mesh, double s, int? style = null)
     {
         int faceSet = FaceSet(mesh.Vertices, mesh.Faces, i => new[] { mesh.Vertices[3 * i] * s, mesh.Vertices[3 * i + 1] * s, mesh.Vertices[3 * i + 2] * s });
+        Styles.Apply(_w, faceSet, style);
         return _w.Add("IfcShapeRepresentation", Ref(_bodyCtx), Str("Body"), Str("Tessellation"), "(" + Ref(faceSet) + ")");
     }
 
@@ -37,7 +38,7 @@ internal sealed class BodyGeometry
     /// Representação "Body" de um conjunto de parafusos como parafusos repetidos (IfcMappedItem). Nulo se a separação não fechar
     /// (faces divididas de forma desigual entre os parafusos); o chamador usa então o corpo inteiro.
     /// </summary>
-    public int? MappedBolts(NeutralMesh mesh, IReadOnlyList<double[]> midpoints, double[] normal, double[]? xDirection, double s)
+    public int? MappedBolts(NeutralMesh mesh, IReadOnlyList<double[]> midpoints, double[] normal, double[]? xDirection, double s, int? style = null)
     {
         int n = midpoints.Count;
         if (n == 0) return null;
@@ -91,7 +92,9 @@ internal sealed class BodyGeometry
             }
             int origin = _w.Add("IfcCartesianPoint", Point(Coord(midpoints[i][0] * s), Coord(midpoints[i][1] * s), Coord(midpoints[i][2] * s)));
             int op = _w.Add("IfcCartesianTransformationOperator3D", Ref(ax), Ref(ay), Ref(origin), Real(1), Ref(az));
-            items.Add(_w.Add("IfcMappedItem", Ref(map), Ref(op)));
+            int item = _w.Add("IfcMappedItem", Ref(map), Ref(op));
+            Styles.Apply(_w, item, style);   // no item, não na geometria compartilhada: parafusos iguais podem estar em layers diferentes
+            items.Add(item);
         }
         return _w.Add("IfcShapeRepresentation", Ref(_bodyCtx), Str("Body"), Str("MappedRepresentation"), Refs(items));
     }
@@ -308,6 +311,39 @@ internal sealed class BodyGeometry
         sb.Append('|');
         foreach (int[][] f in faces) { foreach (int[] l in f) { foreach (int i in l) sb.Append(i).Append(','); sb.Append(';'); } sb.Append('/'); }
         return sb.ToString();
+    }
+}
+
+/// <summary>
+/// Cor das peças no IFC4: uma IfcSurfaceStyle por cor (IfcColourRgb + IfcSurfaceStyleShading), aplicada a cada item do
+/// corpo por IfcStyledItem — a forma que os visualizadores mais leem.
+/// </summary>
+internal sealed class Styles
+{
+    private readonly StepWriter _w;
+    private readonly Dictionary<(int r, int g, int b), int> _byColor = new();
+
+    public Styles(StepWriter w) { _w = w; }
+
+    public int Count => _byColor.Count;
+
+    /// <summary>IfcSurfaceStyle da cor RGB (0-255), criada uma vez por cor; nulo sem cor.</summary>
+    public int? Of(int[]? rgb, string? name)
+    {
+        if (rgb is not { Length: 3 }) return null;
+        var key = (rgb[0], rgb[1], rgb[2]);
+        if (_byColor.TryGetValue(key, out int id)) return id;
+        int colour = _w.Add("IfcColourRgb", Str(name), Real(rgb[0] / 255.0), Real(rgb[1] / 255.0), Real(rgb[2] / 255.0));
+        int shading = _w.Add("IfcSurfaceStyleShading", Ref(colour), Real(0));
+        id = _w.Add("IfcSurfaceStyle", Str(name), Enum("BOTH"), "(" + Ref(shading) + ")");
+        _byColor[key] = id;
+        return id;
+    }
+
+    /// <summary>Pinta um item de representação (sólido, malha ou item mapeado).</summary>
+    public static void Apply(StepWriter w, int item, int? style)
+    {
+        if (style is int s) w.Add("IfcStyledItem", Ref(item), "(" + Ref(s) + ")", Null);
     }
 }
 

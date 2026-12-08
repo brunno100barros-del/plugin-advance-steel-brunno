@@ -132,6 +132,7 @@ public sealed class Commands
         };
         if (!diagnostic)
             run["omittedReads"] = new JsonArray(ApprovedMethods.OmittedInExport.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
+        run["layerColors"] = LayerColors(doc);
 
         string outDir = DiagnosticOutput.DefaultDirectory(startedLocal);
         int openErrors = 0, objectErrors = 0;
@@ -226,6 +227,28 @@ public sealed class Commands
             ed.WriteMessage("\n");
             return (outDir, !changed && discard == "ok");
         }
+    }
+
+    /// <summary>
+    /// Cor RGB de cada layer do desenho ({ nome: [r, g, b] }), para a exportação IFC pintar cada peça com a cor da layer.
+    /// Só lê a tabela de layers (transação aberta/fechada, sem gravação). Falha vira objeto vazio: a exportação segue sem cor.
+    /// </summary>
+    private static JsonObject LayerColors(AcDoc doc)
+    {
+        var colors = new JsonObject();
+        try
+        {
+            using var tr = doc.Database.TransactionManager.StartOpenCloseTransaction();
+            var table = (Autodesk.AutoCAD.DatabaseServices.LayerTable)tr.GetObject(doc.Database.LayerTableId, Autodesk.AutoCAD.DatabaseServices.OpenMode.ForRead);
+            foreach (AcId id in table)
+            {
+                var rec = (Autodesk.AutoCAD.DatabaseServices.LayerTableRecord)tr.GetObject(id, Autodesk.AutoCAD.DatabaseServices.OpenMode.ForRead);
+                System.Drawing.Color c = rec.Color.ColorValue;
+                colors[rec.Name] = new JsonArray((int)c.R, (int)c.G, (int)c.B);
+            }
+        }
+        catch (System.Exception) { }
+        return colors;
     }
 
     /// <summary>

@@ -287,5 +287,25 @@ Run("classe IFC padrão (janela Classe IFC) = classe que o exportador grava sem 
     True(IfcExporter.Overridable("special_part") && !IfcExporter.Overridable("weld"), "mesma regra do exportador");
 });
 
+Run("cor da layer: peça pintada com IfcSurfaceStyle da cor da sua layer", () =>
+{
+    // run.json com as cores das layers; chapa na layer "Chapas" (laranja), parafuso numa layer sem cor registrada.
+    string runC = Run1.TrimEnd('}') + ""","layerColors":{"Chapas":[255,128,0],"0":[255,255,255]}}""";
+    string plateC = Plate.Replace("\"handle\":\"C7\",", "\"handle\":\"C7\",\"layer\":\"chapas\",");
+    string boltC = Bolt.Replace("\"handle\":\"C9\",", "\"handle\":\"C9\",\"layer\":\"SemCor\",");
+    Extraction xc = DiagnosticImporter.Import(runC, new[] { plateC, boltC });
+    NeutralElement pe = xc.Elements.Single(e => e.SourceHandle == "C7"), be = xc.Elements.Single(e => e.SourceHandle == "C9");
+    True(pe.Layer == "chapas" && pe.LayerColor is [255, 128, 0], "cor achada pelo nome da layer (sem diferença de maiúsculas)");
+    True(be.Layer == "SemCor" && be.LayerColor is null, "layer sem cor registrada fica sem cor");
+    string s = IfcExporter.Export(xc, new ExportOptions(), out ExportReport rc);
+    True(Regex.IsMatch(s, @"=IFCCOLOURRGB\('chapas',1\.,0\.50196\d*,0\.\);"), "IfcColourRgb laranja");
+    True(Regex.Matches(s, "=IFCSURFACESTYLE\\(").Count == 1 && s.Contains("=IFCSURFACESTYLESHADING("), "um estilo por cor");
+    True(Regex.Matches(s, "=IFCSTYLEDITEM\\(").Count == 1, "só a chapa pintada");
+    True(rc.Limitations.Any(l => l.StartsWith("Cores:")), "relatório cita as cores");
+
+    string none = IfcExporter.Export(DiagnosticImporter.Import(Run1, new[] { Plate }), new ExportOptions(), out _);
+    True(!none.Contains("IFCSTYLEDITEM"), "sem layerColors: sem cor (exportação antiga continua igual)");
+});
+
 Console.WriteLine($"{passed} passaram, {failed} falharam");
 return failed == 0 ? 0 : 1;

@@ -67,6 +67,10 @@ public sealed class NeutralElement
     public JsonNode? Identification { get; set; }
     /// <summary>Classe IFC escolhida pelo usuário (XData PASB_CLASSE_IFC); nula = classe padrão da categoria.</summary>
     public IfcOverride? IfcOverride { get; set; }
+    /// <summary>Layer da peça no desenho (nula quando não lida).</summary>
+    public string? Layer { get; set; }
+    /// <summary>Cor da layer da peça, RGB de 0 a 255 (nula quando a layer ou a cor não foram lidas). Vira a cor no IFC.</summary>
+    public int[]? LayerColor { get; set; }
 }
 
 public sealed class NeutralProperty

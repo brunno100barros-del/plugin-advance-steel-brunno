@@ -68,6 +68,9 @@ internal static class ObjectReader
         TryHeader(header, "uniqueId", () => JsonValue.Create(o.GetUniqueId().ToString("D")));
         step("identidade: Type");
         TryHeader(header, "objectType", () => ValueSerializer.EnumValue(o.Type()));
+        // Layer: a exportação IFC pinta a peça com a cor da layer (run.json "layerColors").
+        step("identidade: Layer");
+        TryHeader(header, "layer", () => JsonValue.Create(o.Layer));
         // Classe IFC escolhida pelo usuário (PASB_CLASSE_IFC). Ausente = sem registro; nunca falha a leitura.
         step("identidade: XData " + Pasb.Model.IfcOverride.XDataName);
         try
