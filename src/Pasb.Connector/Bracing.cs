@@ -449,8 +449,8 @@ public static class BracingGeometry
 
     /// <summary>
     /// Chapa de base alinhada à viga: canto encostado nas faces dos perfis (SnapToFaces), 100 x 100 no automático (a1 x a2 no
-    /// manual). O gusset entra na chapa só GussetOverlap (b12) ao longo da diagonal, ou mais se o parafuso pedir borda de
-    /// 1,5 x diâmetro na chapa e no gusset; o resto fica para fora, na direção da barra. Com b12 = 0: recuo b4 a partir do
+    /// manual). Parafuso no centro da chapa (ponto da diagonal mais perto dele, com borda de 1,5 x diâmetro); o gusset
+    /// começa uma borda antes do parafuso e entra no mínimo GussetOverlap (b12); o resto fica para fora, na direção da barra. Com b12 = 0: recuo b4 a partir do
     /// clique e chapa do canto até o parafuso + borda. Alinhada à diagonal ou sem chapa de base: recuo b4.
     /// </summary>
     private static EndPlan PlanEnd(BracingParams p, V3 corner, V3 uIn, IReadOnlyList<SupportStrip> supports, double baseTop, double baseBottom)
@@ -479,10 +479,17 @@ public static class BracingGeometry
             double tx = ux > 1e-9 ? (bl - x0) / ux : double.PositiveInfinity, ty = uy > 1e-9 ? (bw - y0) / uy : double.PositiveInfinity;
             double tExit = Math.Min(tx, ty), sin = tx <= ty ? ux : uy;
             double db = p.Bolt ? edge / Math.Max(sin, 0.2) : 0;          // parafuso antes da saída, para ter a borda na chapa
-            double overlap = Math.Max(p.GussetOverlap, p.Bolt ? db + edge : 0);
-            setback = Math.Max(0, tExit - overlap);
-            double inPlate = tExit - setback;
-            bolt = p.Bolt ? Math.Max(edge, inPlate - Math.Max(db, inPlate / 2)) + p.BoltOffsetAlong : boltStart;
+            if (p.Bolt)
+            {
+                // Parafuso no centro da chapa (ponto da diagonal mais perto do centro); o gusset começa uma borda antes
+                // dele e entra na chapa no mínimo b12.
+                double h2 = ux * ux + uy * uy;
+                double tC = h2 > 1e-6 ? ((bl / 2 - x0) * ux + (bw / 2 - y0) * uy) / h2 : tExit - db;
+                tC = Math.Max(0, Math.Min(tC, tExit - db));
+                setback = Math.Max(0, Math.Min(tC - edge, tExit - p.GussetOverlap));
+                bolt = tC - setback + p.BoltOffsetAlong;
+            }
+            else setback = Math.Max(0, tExit - p.GussetOverlap);
         }
         else
         {
