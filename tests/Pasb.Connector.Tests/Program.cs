@@ -367,6 +367,7 @@ internal static class Program
             double S(V3 pt) => V3.Dot(pt - a, u);
             BracingResult Run1(BracingParams q, params SupportStrip[] s) => BracingGeometry.Build(a, b, q, s);
             BracingParams P() => new() { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0 };
+            // A diagonal gira um pouco para passar pelo eixo do chanfro (aqui sem chanfro: centro da chapa): medidas com ±0,5.
             double GStart(BracingResult r) => r.Parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon.Min(S);
             // Padrão: chapa 100 x 100 no clique; a diagonal sai dela em x = 100 (t = 125); parafuso no ponto da diagonal mais
             // perto do centro (t = 70) e o gusset começa uma borda antes (70 - 19,05 = 50,95), entrando 74 (≥ b12 = 50).
@@ -374,22 +375,35 @@ internal static class Program
             True(rc.Errors.Count == 0, string.Join("; ", rc.Errors));
             var cc = rc.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
             True(cc.Min(q => q.X) == 0 && cc.Min(q => q.Y) == 0 && cc.Max(q => q.X) == 100 && cc.Max(q => q.Y) == 100, $"chapa 100 x 100 no canto: {cc.Max(q => q.X)} x {cc.Max(q => q.Y)}");
-            True(Math.Abs(GStart(rc) - 50.95) < 1e-6, $"gusset começa a 50,95: {GStart(rc):0.##}");
+            True(Math.Abs(GStart(rc) - 50.95) < 0.5, $"gusset começa a 50,95: {GStart(rc):0.##}");
             V3 bolt0 = rc.Parts.First(x => x.Kind == BracingPartKind.Bolt).Origin;
-            True(Math.Abs(S(bolt0) - 70) < 1e-6 && 100 - bolt0.X >= 19.05 - 1e-6 && 100 - bolt0.Y >= 19.05 - 1e-6, $"parafuso dentro da sobreposição com borda: S {S(bolt0):0.##}");
-            True(rc.Parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon.Max(q => q.X) > 180, "o resto do gusset fica fora da chapa");
-            True(rc.Parts.Where(x => x.Kind == BracingPartKind.Rod).Min(x => Math.Min(S(x.Start), S(x.End))) > 50.95 + 160 - 100 - 1e-6, "barra lisa acompanha o gusset");
+            True(Math.Abs(bolt0.X - 50) < 1e-6 && Math.Abs(bolt0.Y - 50) < 1e-6 && 100 - bolt0.X >= 19.05 - 1e-6 && 100 - bolt0.Y >= 19.05 - 1e-6, $"parafuso no centro da chapa (50, 50): {bolt0.X:0.##}, {bolt0.Y:0.##}");
+            True(rc.Parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon.Max(q => q.X) > 150, "o resto do gusset fica fora da chapa");
+            True(rc.Parts.Where(x => x.Kind == BracingPartKind.Rod).Min(x => Math.Min(S(x.Start), S(x.End))) > GStart(rc) + 160 - 100 - 0.5, "barra lisa acompanha o gusset");
             // Entrada maior pedida (b12 = 80) e parafuso maior (M20: borda 30 → começa em 70 - 30 = 40).
-            True(Math.Abs(GStart(Run1(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0, GussetOverlap = 80 })) - 45) < 1e-6, "b12 = 80: gusset começa a 45");
-            True(Math.Abs(GStart(Run1(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0, BoltDiameter = 20 })) - 40) < 1e-6, "parafuso M20: começa em 40");
+            double g80 = GStart(Run1(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0, GussetOverlap = 80 }));
+            True(Math.Abs(g80 - 50.85) < 0.5, $"b12 = 80: com a diagonal no centro o gusset já entra 81 (começa a 50,85): {g80:0.##}");
+            double g20 = GStart(Run1(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0, BoltDiameter = 20 }));
+            True(Math.Abs(g20 - 40) < 0.5, $"parafuso M20: começa em 40: {g20:0.##}");
             // Terça ao lado do canto (paralela a Y, na cota da chapa, face 42 mm antes do clique): a chapa encosta nela e
             // parafuso no centro (t = 36,4) → gusset começa em 17,35.
             var purlin = new SupportStrip(new V3(-79.5, 0, 0), new V3(0, 1, 0), 37.5, 3, -200, 0);
             BracingResult rp = Run1(P(), purlin);
             var pp = rp.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
             True(Math.Abs(pp.Min(q => q.X) - (-42)) < 1e-6 && Math.Abs(pp.Max(q => q.X) - 58) < 1e-6, $"encostada na face da terça (x de -42 a 58): {pp.Min(q => q.X)}..{pp.Max(q => q.X)}");
-            True(Math.Abs(GStart(rp) - 17.35) < 1e-6, $"parafuso no centro da chapa encostada: {GStart(rp):0.##}");
+            True(Math.Abs(GStart(rp) - 17.35) < 0.5, $"parafuso no centro da chapa encostada {GStart(rp):0.##}: {GStart(rp):0.##}");
             True(rp.Parts.Any(x => x.Kind == BracingPartKind.Weld && x.SupportTag == 3), "solda da chapa na terça");
+            // Com o chanfro b3 (padrão 50), a diagonal passa pelo meio dele nas duas pontas: (75, 75) e (3925, 2925)
+            // (±0,2: o chanfro desenhado fica 49, limitado pela borda do parafuso).
+            BracingResult rch = Run1(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, GussetEndChamfer = 0 });
+            True(rch.Errors.Count == 0, string.Join("; ", rch.Errors));
+            var rod = rch.Parts.First(x => x.Kind == BracingPartKind.Rod);
+            V3 rd = new V3(rod.End.X - rod.Start.X, rod.End.Y - rod.Start.Y, 0).Unit;
+            double Off(double x, double y) => Math.Abs((x - rod.Start.X) * rd.Y - (y - rod.Start.Y) * rd.X);
+            True(Off(75, 75) < 0.2 && Off(3925, 2925) < 0.2, $"gusset no eixo do chanfro: desvios {Off(75, 75):0.###} e {Off(3925, 2925):0.###}");
+            var gch = rch.Parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon;
+            V3 gm = gch.Aggregate(new V3(0, 0, 0), (acc, q) => acc + q) * (1.0 / gch.Length);
+            True(Off(gm.X, gm.Y) < 1e-6, "centro do gusset na mesma linha");
             // b12 = 0: modo antigo (recuo b4 = 54,5; chapa do canto até o parafuso + borda).
             var old = Run1(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0, GussetOverlap = 0, BoltPlacement = BoltPlacement.FromGussetStart });
             True(Math.Abs(GStart(old) - 54.5) < 1e-6, "b12 = 0: recuo b4");
@@ -439,13 +453,15 @@ internal static class Program
             BracingResult r = BracingGeometry.Build(a, b, new BracingParams());
             True(r.Errors.Count == 0, string.Join("; ", r.Errors));
             var c1 = r.Parts.First(x => x.Kind == BracingPartKind.Cleat && x.Diagonal == 1);
-            True(Math.Abs(Math.Min(S(c1.Start), S(c1.End)) - 300) < 1e-6, "ponta do esticador a 300 mm do ponto 1");
+            // A diagonal é deslocada para o eixo do chanfro: mede-se ao longo dela, a partir da projeção do clique.
+            double A(BracingPart cl, V3 from) { V3 w = (cl.End - cl.Start).Unit; return Math.Min(Math.Abs(V3.Dot(cl.Start - from, w)), Math.Abs(V3.Dot(cl.End - from, w))); }
+            True(Math.Abs(A(c1, a) - 300) < 1e-6, "ponta do esticador a 300 mm do ponto 1");
             var p2 = new BracingParams { Diagonals = BracingDiagonals.Diagonal1, TurnbuckleFromCorner2 = true };
             var c2 = BracingGeometry.Build(a, b, p2).Parts.Single(x => x.Kind == BracingPartKind.Cleat);
-            True(Math.Abs(L - Math.Max(S(c2.Start), S(c2.End)) - 300) < 1e-6, "a partir do ponto 2: ponta a 300 mm do ponto 2");
+            True(Math.Abs(A(c2, b) - 300) < 1e-6, "a partir do ponto 2: ponta a 300 mm do ponto 2");
             var p3 = new BracingParams { Diagonals = BracingDiagonals.Diagonal1, TurnbuckleReference = TurnbuckleReference.Center };
             var c3 = BracingGeometry.Build(a, b, p3).Parts.Single(x => x.Kind == BracingPartKind.Cleat);
-            True(Math.Abs((S(c3.Start) + S(c3.End)) / 2 - 300) < 1e-6, "medida até o centro");
+            True(Math.Abs(A(c3, a) + p3.CleatLength / 2 - 300) < 1e-6, "medida até o centro");
             string dir = Path.Combine(Path.GetTempPath(), "pasb-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             string f = Path.Combine(dir, "old.json");

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -445,7 +445,7 @@ public static class BracingGeometry
     public static bool Collides(SupportStrip s, double bottom, double top) => Math.Min(top, s.ZMax) - Math.Max(bottom, s.ZMin) > 0.5;
 
     /// <summary>Ponta da diagonal: onde o gusset começa (a partir do clique), parafuso a partir do início do gusset, chapa de base.</summary>
-    private sealed record EndPlan(double Setback, double BoltFromStart, V3[]? Plate, List<SupportStrip> Snapped);
+    private sealed record EndPlan(double Setback, double BoltFromStart, V3[]? Plate, List<SupportStrip> Snapped, V3 X = default, V3 Y = default);
 
     /// <summary>
     /// Chapa de base alinhada à viga: canto encostado nas faces dos perfis (SnapToFaces), 100 x 100 no automático (a1 x a2 no
@@ -453,7 +453,7 @@ public static class BracingGeometry
     /// começa uma borda antes do parafuso e entra no mínimo GussetOverlap (b12); o resto fica para fora, na direção da barra. Com b12 = 0: recuo b4 a partir do
     /// clique e chapa do canto até o parafuso + borda. Alinhada à diagonal ou sem chapa de base: recuo b4.
     /// </summary>
-    private static EndPlan PlanEnd(BracingParams p, V3 corner, V3 uIn, IReadOnlyList<SupportStrip> supports, double baseTop, double baseBottom)
+    private static EndPlan PlanEnd(BracingParams p, V3 corner, V3 uIn, IReadOnlyList<SupportStrip> supports, double baseTop, double baseBottom, EndPlan? keep = null)
     {
         double boltStart = BoltFromGussetStartOf(p);
         if (!p.BasePlate || p.BaseAlignment != BasePlateAlignment.SupportCorner)
@@ -467,6 +467,7 @@ public static class BracingGeometry
         V3 ay = V3.Cross(zA, ax);
         V3 X = ax * (V3.Dot(uIn, ax) >= 0 ? 1 : -1), Y = ay * (V3.Dot(uIn, ay) >= 0 ? 1 : -1);
         var (cc, snapped) = SnapToFaces(new V3(corner.X, corner.Y, baseTop), X, Y, near, baseBottom, baseTop);
+        if (keep?.Plate is { } kp) { cc = kp[0]; X = keep.X; Y = keep.Y; snapped = keep.Snapped; }   // 2ª passada: mesma chapa
         bool auto = p.BaseSizeMode == BasePlateSize.Auto;
         double edge = p.Bolt ? 1.5 * p.BoltDiameter : 0;
         double setback = p.GussetSetback, bolt = boltStart, bl, bw;
@@ -500,11 +501,44 @@ public static class BracingGeometry
         }
         V3[] poly = { cc, cc + X * bl, cc + X * bl + Y * bw, cc + Y * bw };
         if (V3.Cross(X, Y).Z < 0) Array.Reverse(poly, 1, 3);   // sempre anti-horário visto de cima
-        return new EndPlan(setback, bolt, poly, snapped);
+        return new EndPlan(setback, bolt, poly, snapped, X, Y);
+    }
+
+    /// <summary>
+    /// Gusset no eixo do chanfro: com chapa de base encostada nos perfis (SupportCorner), a diagonal é deslocada para passar
+    /// pelo meio do chanfro b3 de cada chapa (sem chanfro, pelo centro da chapa). Devolve as pontas corrigidas (projeção dos
+    /// cliques na nova linha) e as chapas da 1ª passada, que ficam onde estão. Com b12 = 0 (chapa feita em volta do parafuso), não mexe.
+    /// </summary>
+    private static (V3 q1, V3 q2, Dictionary<int, EndPlan>? first) AlignToPlates(BracingParams p, V3 q1, V3 q2, IReadOnlyList<SupportStrip> supports)
+    {
+        if (!p.BasePlate || p.BaseAlignment != BasePlateAlignment.SupportCorner || p.GussetOverlap <= 0) return (q1, q2, null);
+        V3 u = (q2 - q1).Unit;
+        double baseTop = q1.Z - p.BaseTopBelowClick, baseBottom = baseTop - p.BaseThickness;
+        var first = new Dictionary<int, EndPlan>
+        {
+            [1] = PlanEnd(p, q1, u, supports, baseTop, baseBottom),
+            [2] = PlanEnd(p, q2, u * -1, supports, baseTop, baseBottom),
+        };
+        V3 Anchor(EndPlan e, V3 q)
+        {
+            if (e.Plate is not { Length: 4 } pl) return q;
+            V3 v = pl[2], e1 = pl[1] - v, e3 = pl[3] - v;
+            double c = Math.Max(0, Math.Min(p.BaseChamfer3, 0.49 * Math.Min(e1.Length, e3.Length)));
+            V3 a = c > 0 ? v + (e1.Unit + e3.Unit) * (c / 2) : (pl[0] + pl[2]) * 0.5;
+            return new V3(a.X, a.Y, q.Z);
+        }
+        V3 a1 = Anchor(first[1], q1), a2 = Anchor(first[2], q2);
+        V3 d = new V3(a2.X - a1.X, a2.Y - a1.Y, 0);
+        if (d.Length < 1) return (q1, q2, first);
+        d = d.Unit;
+        V3 Proj(V3 q) { V3 r = a1 + d * V3.Dot(new V3(q.X - a1.X, q.Y - a1.Y, 0), d); return new V3(r.X, r.Y, q.Z); }
+        return (Proj(q1), Proj(q2), first);
     }
 
     private static void BuildDiagonal(List<BracingPart> parts, V3 q1, V3 q2, int diag, BracingParams p, IReadOnlyList<SupportStrip> supports, List<string> errors)
     {
+        Dictionary<int, EndPlan>? first;
+        (q1, q2, first) = AlignToPlates(p, q1, q2, supports);
         double L = (q2 - q1).Length;
         V3 u = (q2 - q1).Unit;                       // ao longo da diagonal
         V3 zA = new(0, 0, 1);
@@ -527,7 +561,7 @@ public static class BracingGeometry
         double baseBottom = baseTop - p.BaseThickness, gussetBottom = gussetTop - p.GussetThickness;
         var plans = new Dictionary<int, EndPlan>();
         foreach (int end in new[] { 1, 2 })
-            plans[end] = PlanEnd(p, end == 1 ? q1 : q2, end == 1 ? u : u * -1, supports, baseTop, baseBottom);
+            plans[end] = PlanEnd(p, end == 1 ? q1 : q2, end == 1 ? u : u * -1, supports, baseTop, baseBottom, first?[end]);
         double rodStart = plans[1].Setback + p.GussetLength - p.RodBearingOnGusset;
         double rodEnd = L - (plans[2].Setback + p.GussetLength - p.RodBearingOnGusset);
         // Com o gusset afastado pela entrada b12, o esticador pode cair em cima dele (Validate só conhece o recuo b4).
