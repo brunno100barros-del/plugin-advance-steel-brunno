@@ -26,7 +26,9 @@ public enum KneeHeel { Below, Above }
 /// <summary>Parâmetros da mão francesa (abas da ligação). Medidas em mm.</summary>
 public sealed class KneeBraceParams
 {
-    public int SchemaVersion { get; set; } = 1;
+    /// <summary>2 = chapa menor e 1 parafuso de cada lado por padrão (0.16.2).</summary>
+    public const int CurrentSchema = 2;
+    public int SchemaVersion { get; set; } = CurrentSchema;
 
     // 1 - Geral
     public KneeSides Sides { get; set; } = KneeSides.Both;
@@ -34,6 +36,12 @@ public sealed class KneeBraceParams
     public double PurlinBoltDistance { get; set; } = 600;
     /// <summary>Altura do parafuso na alma, a partir da face de baixo da terça (0 = meio da alma).</summary>
     public double PurlinBoltHeight { get; set; } = 0;
+    /// <summary>
+    /// Mão francesa e chapa num plano vertical que encosta na alma da terça na altura do parafuso. Em terça girada
+    /// (perpendicular a um banzo superior inclinado) o pé cai no nó do montante, e não deslocado pela inclinação da alma.
+    /// Desmarcado = no plano da alma da terça (comportamento antigo).
+    /// </summary>
+    public bool VerticalBrace { get; set; } = true;
 
     // 2 - Mão francesa
     public string BraceProfile { get; set; } = "Angle_eq DIN18800-1#@§@#L40X4";
@@ -47,18 +55,19 @@ public sealed class KneeBraceParams
     // 3 - Chapa no banzo
     public double PlateThickness { get; set; } = 6.35;
     public string PlateMaterial { get; set; } = "ASTMA36";
-    public double PlateLength { get; set; } = 150;
-    public double PlateHeight { get; set; } = 120;
+    /// <summary>Medidas mínimas: crescem sozinhas se os parafusos da chapa não couberem.</summary>
+    public double PlateLength { get; set; } = 120;
+    public double PlateHeight { get; set; } = 90;
     /// <summary>Quanto a chapa desce abaixo do topo do banzo (0 = até a face de baixo do banzo).</summary>
     public double PlateBelowTop { get; set; } = 0;
     /// <summary>Folga entre a chapa e a face lateral do banzo.</summary>
     public double PlateGap { get; set; } = 0;
     /// <summary>Chanfro no canto de cima, do lado de fora (0 = sem chanfro).</summary>
-    public double PlateChamfer { get; set; } = 40;
+    public double PlateChamfer { get; set; } = 30;
     /// <summary>Furo da chapa: distância da face do banzo (ao longo da terça).</summary>
-    public double PlateBoltFromChord { get; set; } = 90;
+    public double PlateBoltFromChord { get; set; } = 60;
     /// <summary>Furo da chapa: altura acima do topo do banzo.</summary>
-    public double PlateBoltHeight { get; set; } = 60;
+    public double PlateBoltHeight { get; set; } = 45;
     public double WeldSize { get; set; } = 4;
     public bool WeldsInShop { get; set; } = true;
 
@@ -82,7 +91,23 @@ public sealed class KneeBraceParams
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
     public string ToJson() => JsonSerializer.Serialize(this, Json);
-    public static KneeBraceParams FromJson(string json) => JsonSerializer.Deserialize<KneeBraceParams>(json, Json) ?? new KneeBraceParams();
+    /// <summary>
+    /// Lê a última configuração usada. Configuração de versão antiga (sem SchemaVersion 2): volta a chapa e os
+    /// parafusos para o padrão novo (chapa menor, 1 parafuso de cada lado) e mantém o resto.
+    /// </summary>
+    public static KneeBraceParams FromJson(string json)
+    {
+        KneeBraceParams p = JsonSerializer.Deserialize<KneeBraceParams>(json, Json) ?? new KneeBraceParams();
+        if (p.SchemaVersion < CurrentSchema)
+        {
+            var d = new KneeBraceParams();
+            p.PlateLength = d.PlateLength; p.PlateHeight = d.PlateHeight; p.PlateChamfer = d.PlateChamfer;
+            p.PlateBoltFromChord = d.PlateBoltFromChord; p.PlateBoltHeight = d.PlateBoltHeight;
+            p.PurlinBoltCount = d.PurlinBoltCount; p.PlateBoltCount = d.PlateBoltCount;
+            p.SchemaVersion = CurrentSchema;
+        }
+        return p;
+    }
 }
 
 /// <summary>
@@ -196,9 +221,18 @@ public static class KneeBraceGeometry
         });
 
         // Chapa no banzo: encostada na face lateral do banzo, do pé (abaixo do topo) até PlateHeight acima do topo.
+        // Comprimento e altura são mínimos: com mais parafusos na chapa ela cresce até caber o último furo, com a
+        // distância mínima à borda (1,5 x diâmetro) também no chanfro.
+        double need = 1.5 * p.PlateBoltDiameter;
+        V3 botLast = bot + d * ((nb - 1) * p.PlateBoltSpacing);
         double vb = p.PlateBelowTop > 0 ? m.ChordTop - p.PlateBelowTop : m.ChordBottom;
-        double vTop = m.ChordTop + p.PlateHeight, u1 = u0 + p.PlateLength;
-        double ch = Math.Min(Math.Max(0, p.PlateChamfer), Math.Min(p.PlateLength, p.PlateHeight) * 0.6);
+        double vTop = Math.Max(m.ChordTop + p.PlateHeight, botLast.Y + need);
+        double u1 = Math.Max(u0 + p.PlateLength, botLast.X + need);
+        double ch = Math.Min(Math.Max(0, p.PlateChamfer), Math.Min(u1 - u0, vTop - m.ChordTop) * 0.6);
+        double chamferLack = ch > 0 ? Math.Max(bot.X + bot.Y, botLast.X + botLast.Y) + need * Math.Sqrt(2) - (u1 + vTop - ch) : 0;
+        if (chamferLack > 0) vTop += chamferLack;
+        if (vTop > m.ChordTop + p.PlateHeight + 1e-6 || u1 > u0 + p.PlateLength + 1e-6)
+            res.Notes.Add($"lado {tag}: chapa aumentada para {u1 - u0:0} x {vTop - m.ChordTop:0} acima do banzo para caber {nb} parafuso(s)");
         var poly = new List<V3> { new(u0, vb, 0), new(u1, vb, 0) };
         if (ch > 0) { poly.Add(new V3(u1, vTop - ch, 0)); poly.Add(new V3(u1 - ch, vTop, 0)); }
         else poly.Add(new V3(u1, vTop, 0));
@@ -208,11 +242,11 @@ public static class KneeBraceGeometry
             Kind = KneePartKind.Plate, Id = $"MF_{tag}_CH", Role = "Chapa da mão francesa", Side = side,
             Material = p.PlateMaterial, Thickness = p.PlateThickness, Polygon = poly.ToArray(),
         });
-        double edgeU = Math.Min(bot.X - u0, u1 - bot.X), edgeV = vTop - bot.Y;
-        double need = 1.5 * p.PlateBoltDiameter;
+        double edgeU = Math.Min(bot.X - u0, u1 - botLast.X), edgeV = vTop - Math.Max(bot.Y, botLast.Y);
         if (edgeU < need || edgeV < need || bot.Y < m.ChordTop + need)
             res.Notes.Add($"lado {tag}: furo da chapa perto da borda (U {edgeU:0.#}, topo {edgeV:0.#}; mínimo {need:0.#})");
-        if (bot.X > u1 || bot.X < u0 || bot.Y > vTop) res.Errors.Add($"lado {tag}: o furo da mão francesa fica fora da chapa");
+        foreach (V3 q in new[] { bot, botLast })
+            if (q.X > u1 || q.X < u0 || q.Y > vTop) { res.Errors.Add($"lado {tag}: o furo da mão francesa fica fora da chapa"); break; }
 
         // Solda da chapa na face do banzo (ao longo da altura do banzo encostada).
         double wv0 = Math.Max(vb, m.ChordBottom), wv1 = Math.Min(vTop, m.ChordTop);

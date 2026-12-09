@@ -21,6 +21,23 @@ public static class DiagnosticImporter
         return Import(runText, File.ReadLines(objectsPath));
     }
 
+    /// <summary>Cor da layer em run.json ("layerColors": { nome: [r, g, b] }); nula se ausente ou malformada.</summary>
+    private static int[]? LayerColorOf(JsonObject? run, string? layer)
+    {
+        if (layer is null || run?["layerColors"] is not JsonObject colors) return null;
+        JsonNode? c = colors[layer];
+        if (c is null)
+            foreach (var kv in colors)
+                if (string.Equals(kv.Key, layer, StringComparison.OrdinalIgnoreCase)) { c = kv.Value; break; }
+        if (c is not JsonArray a || a.Count != 3) return null;
+        try
+        {
+            int[] rgb = a.Select(v => v!.GetValue<int>()).ToArray();
+            return rgb.All(v => v is >= 0 and <= 255) ? rgb : null;
+        }
+        catch (Exception) { return null; }
+    }
+
     public static Extraction Import(string? runJson, IEnumerable<string> objectLines)
     {
         var x = new Extraction();
@@ -73,6 +90,8 @@ public static class DiagnosticImporter
             e.SourceType = Str(o, "clrType")?.Split('.').Last();
             e.SourceUniqueId = Str(o, "uniqueId");
             e.IfcOverride = IfcOverride.FromJson(o[IfcOverride.JsonKey]);
+            e.Layer = Str(o, "layer");
+            e.LayerColor = LayerColorOf(run, e.Layer);
             if (o["inheritance"] is JsonArray inh) e.Inheritance.AddRange(inh.Select(v => v!.GetValue<string>()));
             e.Category = Categories.Of(e.Inheritance);
 

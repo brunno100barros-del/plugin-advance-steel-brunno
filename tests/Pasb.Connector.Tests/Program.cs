@@ -289,7 +289,7 @@ internal static class Program
         {
             var a = new V3(330.0128, 95.7679, 0); var b = new V3(1389.5217, 1353.1876, 0);
             double L = (b - a).Length;
-            var p = new BracingParams { Diagonals = BracingDiagonals.Diagonal1, TurnbuckleMode = TurnbucklePositionMode.FromCorner1, TurnbuckleReference = TurnbuckleReference.Center, TurnbucklePosition = 1079.8, BoltPlacement = BoltPlacement.FromGussetStart, GussetEndChamfer = 0, BaseChamfer3 = 0 };
+            var p = new BracingParams { Diagonals = BracingDiagonals.Diagonal1, TurnbuckleMode = TurnbucklePositionMode.FromCorner1, TurnbuckleReference = TurnbuckleReference.Center, TurnbucklePosition = 1079.8, BoltPlacement = BoltPlacement.FromGussetStart, GussetEndChamfer = 0, BaseChamfer3 = 0, GussetOverlap = 0 };
             BracingResult r = BracingGeometry.Build(a, b, p);
             True(r.Errors.Count == 0, string.Join("; ", r.Errors));
             V3 u = (b - a).Unit;
@@ -326,16 +326,24 @@ internal static class Program
             V3 Mid(V3[] poly) => poly.Aggregate(new V3(0, 0, 0), (acc, q) => acc + q) * (1.0 / poly.Length);
             foreach (BasePlateAlignment al in new[] { BasePlateAlignment.SupportCorner, BasePlateAlignment.Diagonal })
             {
-                var p = new BracingParams { Diagonals = BracingDiagonals.Diagonal1, TurnbuckleMode = TurnbucklePositionMode.FromCorner1, TurnbuckleReference = TurnbuckleReference.Center, TurnbucklePosition = 1079.8, BaseAlignment = al, GussetEndChamfer = 0, BaseChamfer3 = 0 };
+                var p = new BracingParams { Diagonals = BracingDiagonals.Diagonal1, TurnbuckleMode = TurnbucklePositionMode.FromCorner1, TurnbuckleReference = TurnbuckleReference.Center, TurnbucklePosition = 1079.8, BaseAlignment = al, GussetEndChamfer = 0, BaseChamfer3 = 0, GussetOverlap = 0 };
                 BracingResult r = BracingGeometry.Build(a, b, p);
                 True(r.Errors.Count == 0, string.Join("; ", r.Errors));
                 var bolt = r.Parts.Where(x => x.Kind == BracingPartKind.Bolt).OrderBy(x => S(x.Origin)).First();
                 V3 gc = Mid(r.Parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon), bc = Mid(r.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon);
                 True(Near(S(bolt.Origin), 134.5) && Near(N(bolt.Origin), 0), $"{al}: parafuso no centro do gusset (134,5)");
                 True(Near(S(gc), S(bolt.Origin)) && Near(N(gc), N(bolt.Origin)), $"{al}: centro do gusset = parafuso");
-                True(Near(S(bc), S(bolt.Origin)) && Near(N(bc), N(bolt.Origin)), $"{al}: centro da chapa de base = parafuso");
+                if (al == BasePlateAlignment.Diagonal)
+                    True(Near(S(bc), S(bolt.Origin)) && Near(N(bc), N(bolt.Origin)), $"{al}: centro da chapa de base = parafuso");
+                else
+                {
+                    // Compacta: canto no clique, parafuso dentro com pelo menos 1,5 x diâmetro das bordas de fora.
+                    V3[] bpoly = r.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
+                    True(bpoly.Any(q => Near(q.X, a.X) && Near(q.Y, a.Y)), $"{al}: canto da chapa no clique");
+                    True(bpoly.Max(q => q.X) - bolt.Origin.X >= 19.05 - 1e-6 && bpoly.Max(q => q.Y) - bolt.Origin.Y >= 19.05 - 1e-6, $"{al}: borda depois do parafuso");
+                }
             }
-            var q = new BracingParams { Diagonals = BracingDiagonals.Diagonal1, TurnbuckleMode = TurnbucklePositionMode.FromCorner1, TurnbuckleReference = TurnbuckleReference.Center, TurnbucklePosition = 1079.8, BoltOffsetAlong = -20, BoltOffsetAcross = 10 };
+            var q = new BracingParams { Diagonals = BracingDiagonals.Diagonal1, TurnbuckleMode = TurnbucklePositionMode.FromCorner1, TurnbuckleReference = TurnbuckleReference.Center, TurnbucklePosition = 1079.8, BoltOffsetAlong = -20, BoltOffsetAcross = 10, GussetOverlap = 0 };
             var bolts = BracingGeometry.Build(a, b, q).Parts.Where(x => x.Kind == BracingPartKind.Bolt).OrderBy(x => S(x.Origin)).ToList();
             double L = (b - a).Length;
             True(Near(S(bolts[0].Origin), 114.5) && Near(N(bolts[0].Origin), 10), "deslocamento no canto 1");
@@ -345,24 +353,46 @@ internal static class Program
         Run("contraventamento: chapa de base e gusset já saem chanfrados (como o SteelX)", () =>
         {
             var a = new V3(0, 0, 0); var b = new V3(4000, 3000, 0);
-            var parts = BracingGeometry.Build(a, b, new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BoltPlacement = BoltPlacement.FromGussetStart, BaseSizeMode = BasePlateSize.Manual }).Parts;
+            var parts = BracingGeometry.Build(a, b, new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BoltPlacement = BoltPlacement.FromGussetStart, BaseSizeMode = BasePlateSize.Manual, GussetOverlap = 0 }).Parts;
             var bp = parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
             True(bp.Length == 5, "chapa de base com 5 vértices (um canto chanfrado)");
             True(bp.Any(q => Math.Abs(q.X - 150) < 1e-6 && Math.Abs(q.Y - 100) < 1e-6) && bp.Any(q => Math.Abs(q.X - 100) < 1e-6 && Math.Abs(q.Y - 150) < 1e-6), "chanfro de 50 no canto oposto ao clique");
             True(bp.Any(q => q.X == 0 && q.Y == 0), "canto do clique inteiro");
             True(parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon.Length == 6, "gusset com os 2 cantos da ponta chanfrados (10 mm)");
         });
-        Run("contraventamento: chapa de base automática segue o ângulo e o chanfro não chega no parafuso", () =>
+        Run("contraventamento: chapa de base pequena, parafuso no centro da chapa, gusset entra o mínimo, e o chanfro não chega no parafuso", () =>
         {
             var a = new V3(0, 0, 0); var b = new V3(4000, 3000, 0);   // diagonal a 36,87°
-            BracingPart Base(BracingParams q) => BracingGeometry.Build(a, b, q).Parts.First(x => x.Kind == BracingPartKind.BasePlate);
-            var c1 = Base(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BoltPlacement = BoltPlacement.FromGussetStart, BaseChamfer3 = 0, GussetEndChamfer = 0 }).Polygon;
-            True(Math.Abs(c1.Max(q => q.X) - 190) < 1e-6 && Math.Abs(c1.Max(q => q.Y) - 150) < 1e-6, $"canto no clique: chapa até a ponta do gusset (190 x 150): {c1.Max(q => q.X)} x {c1.Max(q => q.Y)}");
-            var cc = Base(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0 }).Polygon;
-            double w = cc.Max(q => q.X) - cc.Min(q => q.X), h = cc.Max(q => q.Y) - cc.Min(q => q.Y);
-            True(Math.Abs(w - 160) < 1e-6 && Math.Abs(h - 140) < 1e-6, $"centrada: cobre o gusset (160 x 140): {w} x {h}");
-            var steep = BracingGeometry.Build(a, new V3(3000, 4000, 0), new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0 }).Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
-            True(Math.Abs(steep.Max(q => q.X) - steep.Min(q => q.X) - 140) < 1e-6 && Math.Abs(steep.Max(q => q.Y) - steep.Min(q => q.Y) - 160) < 1e-6, "ângulo trocado: medidas trocadas (140 x 160)");
+            V3 u = (b - a).Unit;
+            double S(V3 pt) => V3.Dot(pt - a, u);
+            BracingResult Run1(BracingParams q, params SupportStrip[] s) => BracingGeometry.Build(a, b, q, s);
+            BracingParams P() => new() { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0 };
+            double GStart(BracingResult r) => r.Parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon.Min(S);
+            // Padrão: chapa 100 x 100 no clique; a diagonal sai dela em x = 100 (t = 125); parafuso no ponto da diagonal mais
+            // perto do centro (t = 70) e o gusset começa uma borda antes (70 - 19,05 = 50,95), entrando 74 (≥ b12 = 50).
+            BracingResult rc = Run1(P());
+            True(rc.Errors.Count == 0, string.Join("; ", rc.Errors));
+            var cc = rc.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
+            True(cc.Min(q => q.X) == 0 && cc.Min(q => q.Y) == 0 && cc.Max(q => q.X) == 100 && cc.Max(q => q.Y) == 100, $"chapa 100 x 100 no canto: {cc.Max(q => q.X)} x {cc.Max(q => q.Y)}");
+            True(Math.Abs(GStart(rc) - 50.95) < 1e-6, $"gusset começa a 50,95: {GStart(rc):0.##}");
+            V3 bolt0 = rc.Parts.First(x => x.Kind == BracingPartKind.Bolt).Origin;
+            True(Math.Abs(S(bolt0) - 70) < 1e-6 && 100 - bolt0.X >= 19.05 - 1e-6 && 100 - bolt0.Y >= 19.05 - 1e-6, $"parafuso dentro da sobreposição com borda: S {S(bolt0):0.##}");
+            True(rc.Parts.First(x => x.Kind == BracingPartKind.Gusset).Polygon.Max(q => q.X) > 180, "o resto do gusset fica fora da chapa");
+            True(rc.Parts.Where(x => x.Kind == BracingPartKind.Rod).Min(x => Math.Min(S(x.Start), S(x.End))) > 50.95 + 160 - 100 - 1e-6, "barra lisa acompanha o gusset");
+            // Entrada maior pedida (b12 = 80) e parafuso maior (M20: borda 30 → começa em 70 - 30 = 40).
+            True(Math.Abs(GStart(Run1(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0, GussetOverlap = 80 })) - 45) < 1e-6, "b12 = 80: gusset começa a 45");
+            True(Math.Abs(GStart(Run1(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0, BoltDiameter = 20 })) - 40) < 1e-6, "parafuso M20: começa em 40");
+            // Terça ao lado do canto (paralela a Y, na cota da chapa, face 42 mm antes do clique): a chapa encosta nela e
+            // parafuso no centro (t = 36,4) → gusset começa em 17,35.
+            var purlin = new SupportStrip(new V3(-79.5, 0, 0), new V3(0, 1, 0), 37.5, 3, -200, 0);
+            BracingResult rp = Run1(P(), purlin);
+            var pp = rp.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
+            True(Math.Abs(pp.Min(q => q.X) - (-42)) < 1e-6 && Math.Abs(pp.Max(q => q.X) - 58) < 1e-6, $"encostada na face da terça (x de -42 a 58): {pp.Min(q => q.X)}..{pp.Max(q => q.X)}");
+            True(Math.Abs(GStart(rp) - 17.35) < 1e-6, $"parafuso no centro da chapa encostada: {GStart(rp):0.##}");
+            True(rp.Parts.Any(x => x.Kind == BracingPartKind.Weld && x.SupportTag == 3), "solda da chapa na terça");
+            // b12 = 0: modo antigo (recuo b4 = 54,5; chapa do canto até o parafuso + borda).
+            var old = Run1(new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 0, GussetEndChamfer = 0, GussetOverlap = 0, BoltPlacement = BoltPlacement.FromGussetStart });
+            True(Math.Abs(GStart(old) - 54.5) < 1e-6, "b12 = 0: recuo b4");
             var big = BracingGeometry.Build(a, b, new BracingParams { Diagonals = BracingDiagonals.Diagonal1, BaseChamfer3 = 500 });
             var bolt = big.Parts.First(x => x.Kind == BracingPartKind.Bolt).Origin;
             var bp = big.Parts.First(x => x.Kind == BracingPartKind.BasePlate).Polygon;
@@ -514,15 +544,39 @@ internal static class Program
             KneePart brace = r.Parts.First(x => x.Kind == KneePartKind.Brace && x.Side == 1);
             KneePart pt = r.Parts.First(x => x.Id == "MF_P_PT"), pc = r.Parts.First(x => x.Id == "MF_P_PC");
             True(Math.Abs(pt.Origin.X - 600) < 1e-9 && Math.Abs(pt.Origin.Y - 63.5) < 1e-9 && pt.Origin.Z == 0, "parafuso na alma: 600 do eixo, meio da alma, na face externa");
-            True(Math.Abs(pc.Origin.X - 140) < 1e-9 && Math.Abs(pc.Origin.Y - (-440)) < 1e-9, "parafuso da chapa: 90 da face do banzo, 60 acima do topo");
+            True(Math.Abs(pc.Origin.X - 110) < 1e-9 && Math.Abs(pc.Origin.Y - (-455)) < 1e-9, "parafuso da chapa: 60 da face do banzo, 45 acima do topo");
+            True(pt.Count == 1 && pc.Count == 1, "1 parafuso de cada lado por padrão");
             True(pt.Connects.Contains("purlin") && pc.Connects.Contains("plate"), "parafusos ligam terça e chapa");
             True(brace.LegB.Z == 1 && Math.Abs(brace.HeelStart.Z) < 1e-9, "aba encostada no plano da alma, a outra saindo para fora (nunca por baixo da terça)");
             V3 d = (brace.End - brace.Start).Unit;
             True(Math.Abs((brace.End - pt.Origin).Length - 25) < 1e-9 && Math.Abs((pc.Origin - brace.Start).Length - 25) < 1e-9, "25 mm do furo às pontas");
             True(Math.Abs(V3.Dot(brace.HeelStart - brace.Start, d)) < 1e-9 && Math.Abs((brace.HeelStart - brace.Start).Length - 22) < 1e-9, "furação automática 22 (55% da aba de 40)");
             KneePart plate = r.Parts.First(x => x.Id == "MF_P_CH");
-            True(plate.Polygon.Min(q => q.X) == 50 && plate.Polygon.Min(q => q.Y) == -540 && plate.Polygon.Max(q => q.Y) == -380, "chapa da face do banzo, da base do banzo até 120 acima do topo");
+            True(plate.Polygon.Min(q => q.X) == 50 && plate.Polygon.Max(q => q.X) == 170 && plate.Polygon.Min(q => q.Y) == -540 && plate.Polygon.Max(q => q.Y) == -410,
+                "chapa 120 a partir da face do banzo, da base do banzo até 90 acima do topo");
             True(plate.Polygon.Length == 5, "chapa com chanfro");
+            True(r.Notes.All(n => !n.Contains("aumentada")), "chapa padrão não cresce: " + string.Join("; ", r.Notes));
+
+            // Mais parafusos na chapa: ela cresce até caber o último furo (borda mínima 1,5 x 12 = 18, também no chanfro).
+            var p3 = new KneeBraceParams { Sides = KneeSides.Positive, PlateBoltCount = 3, PlateBoltSpacing = 45 };
+            var r3 = new KneeResult();
+            KneeBraceGeometry.BuildSide(p3, m, 1, r3);
+            True(r3.Errors.Count == 0, "3 parafusos na chapa sem erro: " + string.Join("; ", r3.Errors));
+            KneePart pc3 = r3.Parts.Single(x => x.Id == "MF_P_PC");
+            KneePart pl3 = r3.Parts.Single(x => x.Id == "MF_P_CH");
+            V3 d3 = (r3.Parts.Single(x => x.Kind == KneePartKind.Brace).End - r3.Parts.Single(x => x.Kind == KneePartKind.Brace).Start).Unit;
+            V3 last = pc3.Origin + d3 * pc3.Spacing;
+            double pu1 = pl3.Polygon.Max(q => q.X), pv1 = pl3.Polygon.Max(q => q.Y);
+            True(pc3.Count == 3 && last.X + 18 <= pu1 + 1e-6 && last.Y + 18 <= pv1 + 1e-6, $"último furo dentro da chapa ({last.X:0.#},{last.Y:0.#} em {pu1:0.#},{pv1:0.#})");
+            True(r3.Notes.Any(n => n.Contains("aumentada")), "aviso de chapa aumentada");
+
+            // Configuração salva antes (versão 1, chapa 180 e 2 parafusos) volta ao padrão novo só na chapa e nos parafusos.
+            string old = "{\"SchemaVersion\":1,\"PurlinBoltDistance\":800,\"PlateLength\":180,\"PlateHeight\":120,\"PurlinBoltCount\":2,\"PlateBoltCount\":2}";
+            KneeBraceParams mig = KneeBraceParams.FromJson(old);
+            True(mig.PlateLength == 120 && mig.PlateHeight == 90 && mig.PurlinBoltCount == 1 && mig.PlateBoltCount == 1 && mig.PurlinBoltDistance == 800
+                && mig.SchemaVersion == KneeBraceParams.CurrentSchema, "configuração antiga migrada");
+            KneeBraceParams keep = KneeBraceParams.FromJson(new KneeBraceParams { PlateBoltCount = 2 }.ToJson());
+            True(keep.PlateBoltCount == 2, "configuração nova mantém 2 parafusos escolhidos");
             True(r.Parts.Count(x => x.Kind == KneePartKind.Weld) == 2, "uma solda por chapa");
 
             var p2 = new KneeBraceParams { Sides = KneeSides.Negative, PurlinBoltCount = 2, PlateChamfer = 0, PlateBelowTop = 10 };

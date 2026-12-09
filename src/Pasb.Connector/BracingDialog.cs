@@ -102,12 +102,13 @@ public sealed class BracingDialog : Form
         Num(c1, "Espessura", () => p.GussetThickness, v => p.GussetThickness = v);
         Num(c1, "Comprimento", () => p.GussetLength, v => p.GussetLength = v);
         Num(c1, "Largura", () => p.GussetWidth, v => p.GussetWidth = v);
-        Num(c1, "Recuo do ponto ao gusset", () => p.GussetSetback, v => p.GussetSetback = v);
+        Num(c1, "Recuo do ponto ao gusset (só com entrada 0)", () => p.GussetSetback, v => p.GussetSetback = v);
+        Num(c1, "Gusset entra na chapa de base (0 = usa o recuo)", () => p.GussetOverlap, v => p.GussetOverlap = v);
         Num(c1, "Apoio da barra no gusset", () => p.RodBearingOnGusset, v => p.RodBearingOnGusset = v);
         Text_(c1, "Material das chapas", () => p.PlateMaterial, v => p.PlateMaterial = v);
         Section(c1, "Chapa de base + parafuso");
         Check(c1, "Chapa de base", () => p.BasePlate, v => p.BasePlate = v);
-        Choice(c1, "Tamanho", new[] { "Automático (cobre o gusset)", "Manual (comprimento x largura)" }, () => (int)p.BaseSizeMode, v => p.BaseSizeMode = (BasePlateSize)v);
+        Choice(c1, "Tamanho", new[] { "Automático (100 x 100, encostada nos perfis)", "Manual (comprimento x largura)" }, () => (int)p.BaseSizeMode, v => p.BaseSizeMode = (BasePlateSize)v);
         Num(c1, "Espessura", () => p.BaseThickness, v => p.BaseThickness = v);
         Num(c1, "Comprimento", () => p.BaseLength, v => p.BaseLength = v);
         Num(c1, "Largura", () => p.BaseWidth, v => p.BaseWidth = v);

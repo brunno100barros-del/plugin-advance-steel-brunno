@@ -184,7 +184,7 @@ public sealed class BracingJoint : IRule
         int bp = b.BuildRulePage(Ids.PageBase, -1, dll, "pasb_cv_base.png");
         Check(bp, "a0 - Criar chapa de base", nameof(BracingParams.BasePlate));
         Choice(bp, "Alinhamento", nameof(BracingParams.BaseAlignment), "Na viga de apoio", "Na diagonal");
-        Choice(bp, "Tamanho", nameof(BracingParams.BaseSizeMode), "Automático (cobre o gusset, segue o ângulo)", "Manual (a1 x a2)");
+        Choice(bp, "Tamanho", nameof(BracingParams.BaseSizeMode), "Automático (100 x 100, encostada nos perfis)", "Manual (a1 x a2)");
         Num(bp, "a1 - Comprimento (só no tamanho manual)", nameof(BracingParams.BaseLength));
         Num(bp, "a2 - Largura (só no tamanho manual)", nameof(BracingParams.BaseWidth));
         Num(bp, "a3 - Espessura", nameof(BracingParams.BaseThickness));
@@ -200,7 +200,8 @@ public sealed class BracingJoint : IRule
         Num(gp, "b1 - Comprimento", nameof(BracingParams.GussetLength));
         Num(gp, "b2 - Largura", nameof(BracingParams.GussetWidth));
         Num(gp, "b3 - Espessura", nameof(BracingParams.GussetThickness));
-        Num(gp, "b4 - Recuo do clique ao gusset", nameof(BracingParams.GussetSetback));
+        Num(gp, "b4 - Recuo do clique ao gusset (só com b12 = 0)", nameof(BracingParams.GussetSetback));
+        Num(gp, "b12 - Gusset entra na chapa de base (padrão 50; 0 = usa b4)", nameof(BracingParams.GussetOverlap));
         Num(gp, "b7 - Barra apoiada (solda barra x gusset)", nameof(BracingParams.RodBearingOnGusset));
         Num(gp, "b10 - Chanfro da ponta, lado do clique (padrão 10)", nameof(BracingParams.GussetEndChamfer));
         Num(gp, "b11 - Chanfro da outra ponta", nameof(BracingParams.GussetFarChamfer));
@@ -260,6 +261,7 @@ public sealed class BracingJoint : IRule
     public void CreateObjects()
     {
         if (DatabaseManager.Open(JointId) is not IJoint jnt) return;
+        _sig = null;   // parâmetros podem ter mudado desde o último cálculo (Load)
         var created = new List<CreatedObjectInformation>();
         bool ok = true;
         try
@@ -274,6 +276,16 @@ public sealed class BracingJoint : IRule
                 var strips = new List<SupportStrip>();
                 for (int i = 0; i < beams.Count; i++)
                     if (StripOf(beams[i], i) is { } s) strips.Add(s);
+                // Perfis perto dos cantos que não foram escolhidos como apoio (ex.: a terça ao lado do clique): a chapa de
+                // base encosta neles (BracingGeometry.SnapToFaces). Entram no fim da lista, com tag própria, para a solda.
+                var mine = new HashSet<string>(jnt.CreatedObjects.Select(o => o.Handle), StringComparer.OrdinalIgnoreCase);
+                foreach (Beam nb in NearbyBeams(p1, p2, beams, mine))
+                    if (StripOf(nb, beams.Count, log: false) is { } s && s.HalfWidth >= 20)
+                    {
+                        beams.Add(nb);
+                        strips.Add(s);
+                        Log($"perfil perto do canto: {nb.Handle} ({nb.ProfSectionName}), meia largura {s.HalfWidth:0.#}");
+                    }
 
                 BracingResult res = BracingGeometry.Build(p1, p2, _p, strips);
                 foreach (string e in res.Errors) Log("erro: " + e);
@@ -287,6 +299,42 @@ public sealed class BracingJoint : IRule
         }
         catch (Exception ex) { ok = false; Log("falha: " + ex); }
         jnt.SetCreatedObjects(created, ok);
+    }
+
+    /// <summary>
+    /// Vigas do modelo (fora as de entrada e as peças desta ligação) que passam a até 300 mm de algum canto do painel, no
+    /// plano da UCS, e com mais de 1 m: candidatas para a chapa de base encostar. Pilares e barras curtas ficam de fora.
+    /// </summary>
+    private List<Beam> NearbyBeams(V3 p1, V3 p2, List<Beam> inputs, HashSet<string> mine)
+    {
+        var found = new List<Beam>();
+        try
+        {
+            V3[] corners = { p1, p2, new(p1.X, p2.Y, p1.Z), new(p2.X, p1.Y, p1.Z) };
+            var skip = new HashSet<string>(inputs.Select(b => b.Handle), StringComparer.OrdinalIgnoreCase);
+            DatabaseManager.GetModelObjectIds(out ObjectId[] ids);
+            foreach (ObjectId id in ids ?? Array.Empty<ObjectId>())
+            {
+                if (DatabaseManager.Open(id) is not Beam beam || skip.Contains(beam.Handle) || mine.Contains(beam.Handle)) continue;
+                V3 s = ToLocal(V(beam.GetPointAtStart())), e = ToLocal(V(beam.GetPointAtEnd()));
+                V3 d = new(e.X - s.X, e.Y - s.Y, 0);
+                double len = d.Length;
+                if (len < 1000) continue;
+                V3 du = d * (1 / len);
+                bool near = corners.Any(c =>
+                {
+                    V3 rel = new(c.X - s.X, c.Y - s.Y, 0);
+                    double t = V3.Dot(rel, du);
+                    if (t < -300 || t > len + 300) return false;
+                    double z = Math.Min(Math.Abs(s.Z - c.Z), Math.Abs(e.Z - c.Z));
+                    return (rel - du * t).Length <= 300 && z <= 600;
+                });
+                if (near) found.Add(beam);
+                if (found.Count >= 24) break;
+            }
+        }
+        catch (Exception ex) { Log("procura de perfis perto dos cantos falhou: " + ex.Message); }
+        return found;
     }
 
     /// <summary>Faixa do banzo da viga de apoio, no sistema da UCS do contraventamento. Null para pilar (eixo na vertical da UCS).</summary>
@@ -377,12 +425,15 @@ public sealed class BracingJoint : IRule
         return ok;
     }
 
-    private static CreatedObjectInformation Info(FilerObject o, BracingPart part, int index) => new()
+    /// <summary>JointTransferId com a assinatura dos parâmetros (ver <see cref="JointSignature"/>).</summary>
+    private CreatedObjectInformation Info(FilerObject o, BracingPart part, int index) => new()
     {
         CreatedObject = o,
-        JointTransferId = $"{part.Kind}_{part.Diagonal}_{index}",
+        JointTransferId = JointSignature.Id($"{part.Kind}_{part.Diagonal}_{index}", _sig ??= JointSignature.Of(_p.ToJson())),
         Attributes = Array.Empty<eObjectsAttribute>(),
     };
+
+    private string? _sig;
 
     private FilerObject MakeBar(BracingPart part)
     {

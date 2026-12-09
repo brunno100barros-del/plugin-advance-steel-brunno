@@ -255,6 +255,7 @@ public sealed class SagRodJoint : IRule
     public void CreateObjects()
     {
         if (DatabaseManager.Open(JointId) is not IJoint jnt) return;
+        _sig = null;   // parâmetros podem ter mudado desde o último cálculo (Load)
         var created = new List<CreatedObjectInformation>();
         bool ok = true;
         try
@@ -536,12 +537,15 @@ public sealed class SagRodJoint : IRule
         return ok;
     }
 
-    private static CreatedObjectInformation Info(FilerObject o, SagPart part, int k = 0) => new()
+    /// <summary>JointTransferId com a assinatura dos parâmetros (ver <see cref="JointSignature"/>).</summary>
+    private CreatedObjectInformation Info(FilerObject o, SagPart part, int k = 0) => new()
     {
         CreatedObject = o,
-        JointTransferId = k == 0 ? part.Id : $"{part.Id}_{k}",
+        JointTransferId = JointSignature.Id(k == 0 ? part.Id : $"{part.Id}_{k}", _sig ??= JointSignature.Of(_p.ToJson())),
         Attributes = Array.Empty<eObjectsAttribute>(),
     };
+
+    private string? _sig;
 
     private FilerObject MakeBar(SagPart part)
     {

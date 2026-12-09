@@ -136,6 +136,7 @@ public static class IfcExporter
         w.Add("IfcRelAggregates", Str(Gid("agg-building")), Null, Null, Null, Ref(building), "(" + Ref(storey) + ")");
         int elemPl = w.Add("IfcLocalPlacement", Ref(stPl), Ref(wcs));
         var bodies = new BodyGeometry(w, body);
+        var styles = new Styles(w);   // cor da layer de cada peça
 
         // ---------- Elementos
         var contained = new List<int>();
@@ -161,22 +162,22 @@ public static class IfcExporter
                 // Todas as classes do catálogo têm os mesmos 9 atributos (IfcOverride.Catalog).
                 ifcClass = ov.IfcClass;
                 id = w.Add(ov.IfcClass, Str(gid), Null, Str(name), Null, Str(ov.ObjectType ?? e.SourceType), Ref(elemPl),
-                    Shape(w, bodies, e, k, body, axisCtx, r), Str(e.SourceHandle), Enum(ov.PredefinedType));
+                    Shape(w, bodies, e, k, body, axisCtx, r, styles.Of(e.LayerColor, e.Layer)), Str(e.SourceHandle), Enum(ov.PredefinedType));
                 r.ClassOverrides++;
             }
             else switch (e.Category)
             {
                 case "beam":
-                    id = w.Add("IfcBeam", Str(gid), Null, Str(name), Null, Str(e.SourceType), Ref(elemPl), Shape(w, bodies, e, k, body, axisCtx, r), Str(e.SourceHandle), Enum("BEAM"));
+                    id = w.Add("IfcBeam", Str(gid), Null, Str(name), Null, Str(e.SourceType), Ref(elemPl), Shape(w, bodies, e, k, body, axisCtx, r, styles.Of(e.LayerColor, e.Layer)), Str(e.SourceHandle), Enum("BEAM"));
                     break;
                 case "plate":
-                    id = w.Add("IfcPlate", Str(gid), Null, Str(name), Null, Str(e.SourceType), Ref(elemPl), Shape(w, bodies, e, k, body, axisCtx, r), Str(e.SourceHandle), Enum("SHEET"));
+                    id = w.Add("IfcPlate", Str(gid), Null, Str(name), Null, Str(e.SourceType), Ref(elemPl), Shape(w, bodies, e, k, body, axisCtx, r, styles.Of(e.LayerColor, e.Layer)), Str(e.SourceHandle), Enum("SHEET"));
                     break;
                 case "bolts":
                 case "anchors":
                 {
                     double? d = Dim(e, "diameter", k), l = Dim(e, "length", k);
-                    id = w.Add("IfcMechanicalFastener", Str(gid), Null, Str(name), Null, Str(e.SourceType), Ref(elemPl), Shape(w, bodies, e, k, body, axisCtx, r), Str(e.SourceHandle),
+                    id = w.Add("IfcMechanicalFastener", Str(gid), Null, Str(name), Null, Str(e.SourceType), Ref(elemPl), Shape(w, bodies, e, k, body, axisCtx, r, styles.Of(e.LayerColor, e.Layer)), Str(e.SourceHandle),
                         d is null ? Null : Real(d.Value), l is null ? Null : Real(l.Value), Enum(e.Category == "anchors" ? "ANCHORBOLT" : "BOLT"));
                     break;
                 }
@@ -197,7 +198,7 @@ public static class IfcExporter
                 default:
                 {
                     // Peças especiais e outros: corpo real quando existe (ex.: SpecialPart), senão sem corpo.
-                    string shape = e.Geometry?.Body is not null ? Shape(w, bodies, e, k, body, axisCtx, r) : Null;
+                    string shape = e.Geometry?.Body is not null ? Shape(w, bodies, e, k, body, axisCtx, r, styles.Of(e.LayerColor, e.Layer)) : Null;
                     id = w.Add("IfcBuildingElementProxy", Str(gid), Null, Str(name), Null, Str(e.SourceType), Ref(elemPl), shape, Str(e.SourceHandle), Enum("NOTDEFINED"));
                     if (shape == Null) Note(r, $"Categoria '{e.Category}' exportada como IfcBuildingElementProxy, sem corpo.");
                     break;
@@ -236,6 +237,10 @@ public static class IfcExporter
             Note(r, $"Parafusos e chumbadores: {bodies.MapCount} geometria(s) de parafuso diferente(s), repetidas por IfcMappedItem.");
         if (r.ClassOverrides > 0)
             Note(r, $"{r.ClassOverrides} peça(s) exportada(s) com a classe IFC definida pelo usuário (PASB_CLASSE_IFC).");
+        if (styles.Count > 0)
+            Note(r, $"Cores: cada peça com a cor da sua layer ({styles.Count} cor(es), IfcSurfaceStyle + IfcStyledItem).");
+        else
+            Note(r, "Cores: cor das layers não lida; peças sem cor no IFC.");
         foreach (string wmsg in x.Info.Warnings) r.Warnings.Add(wmsg);
 
         return w.Build(opt.FileName, x.Info.StartedUtc ?? DateTime.UtcNow.ToString("s"));
@@ -243,7 +248,8 @@ public static class IfcExporter
 
     // ------------------------------------------------------------------ geometria
 
-    private static string Shape(StepWriter w, BodyGeometry bodies, NeutralElement e, double? k, int bodyCtx, int axisCtx, ExportReport r)
+    /// <param name="style">IfcSurfaceStyle da cor da layer da peça (nulo = sem cor); aplicada a cada item do corpo.</param>
+    private static string Shape(StepWriter w, BodyGeometry bodies, NeutralElement e, double? k, int bodyCtx, int axisCtx, ExportReport r, int? style)
     {
         NeutralGeometry? g = e.Geometry;
         if (g is null || k is null) return Null;
@@ -256,8 +262,8 @@ public static class IfcExporter
         {
             int? rep = null;
             if (e.Category is "bolts" or "anchors" && g.Kind == "points" && g.Points.Count > 0 && g.Normal is { } bn)
-                rep = bodies.MappedBolts(mesh, g.Points, bn, g.XDirection, s);
-            rep ??= bodies.Tessellation(mesh, s);
+                rep = bodies.MappedBolts(mesh, g.Points, bn, g.XDirection, s, style);
+            rep ??= bodies.Tessellation(mesh, s, style);
             var reps = new List<int>();
             if (g.Kind == "axis" && g.Points.Count >= 2)
                 reps.Add(w.Add("IfcShapeRepresentation", Ref(axisCtx), Str("Axis"), Str("Curve3D"), "(" + Ref(w.Add("IfcPolyline", Refs(g.Points.Select(Pt)))) + ")"));
@@ -277,6 +283,7 @@ public static class IfcExporter
                     Note(r, "beam: vigas sem dimensões de seção (ex.: compostas) exportadas sem representação gráfica; forma dada pelas componentes.");
                     return Null;
                 }
+                Styles.Apply(w, solid, style);
                 int pl = w.Add("IfcPolyline", Refs(g.Points.Select(Pt)));
                 int axisRep = w.Add("IfcShapeRepresentation", Ref(axisCtx), Str("Axis"), Str("Curve3D"), "(" + Ref(pl) + ")");
                 int bodyRep = w.Add("IfcShapeRepresentation", Ref(bodyCtx), Str("Body"), Str(clipped ? "Clipping" : "SweptSolid"), "(" + Ref(solid) + ")");
@@ -295,6 +302,7 @@ public static class IfcExporter
                 int pos = w.Add("IfcAxis2Placement3D", Ref(Pt(p0)), Ref(w.Add("IfcDirection", Point(wv))), Ref(w.Add("IfcDirection", Point(u))));
                 int dir = w.Add("IfcDirection", Point(0, 0, 1));
                 int solid = w.Add("IfcExtrudedAreaSolid", Ref(prof), Ref(pos), Ref(dir), Real(t * s));
+                Styles.Apply(w, solid, style);
                 Note(r, "plate: extrusão no sentido da normal; o deslocamento por 'Portioning' ainda não é aplicado.");
                 int rep = w.Add("IfcShapeRepresentation", Ref(bodyCtx), Str("Body"), Str("SweptSolid"), "(" + Ref(solid) + ")");
                 return Ref(w.Add("IfcProductDefinitionShape", Null, Null, "(" + Ref(rep) + ")"));
@@ -314,7 +322,9 @@ public static class IfcExporter
                 {
                     double[] start = Sub(m, Scale(wv, len / 2));
                     int pos = w.Add("IfcAxis2Placement3D", Ref(Pt(start)), Ref(axisDir), Ref(refDir));
-                    solids.Add(w.Add("IfcExtrudedAreaSolid", Ref(circle), Ref(pos), Ref(dirZ), Real(len * s)));
+                    int boltSolid = w.Add("IfcExtrudedAreaSolid", Ref(circle), Ref(pos), Ref(dirZ), Real(len * s));
+                    Styles.Apply(w, boltSolid, style);
+                    solids.Add(boltSolid);
                 }
                 Note(r, "bolts: corpo simplificado como cilindro (Ø nominal × comprimento), centrado no ponto médio; cabeça e porca não modeladas.");
                 int rep = w.Add("IfcShapeRepresentation", Ref(bodyCtx), Str("Body"), Str("SweptSolid"), Refs(solids));
