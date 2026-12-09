@@ -28,11 +28,14 @@ public enum SagRigidPosition { TopDefault, TopOther, BottomDefault, BottomOther 
 public enum SagCleatSide { Outside, Inside }
 public enum SagCleatLink { Welded, Bolted }
 public enum SagTieDirection { Up, Down, Cross }
+/// <summary>Em quais entreterças vai a barra rígida: só na de cima (cumeeira), em nenhuma, em todas ou nas da lista.</summary>
+public enum SagRigidMode { TopBay, None, All, List }
 
 /// <summary>Parâmetros do sistema antidobra (abas da ligação). Medidas em mm.</summary>
 public sealed class SagRodParams
 {
-    public int SchemaVersion { get; set; } = 1;
+    public const int CurrentSchema = 2;
+    public int SchemaVersion { get; set; } = CurrentSchema;
 
     // 1 - Filas
     public SagRowMode RowMode { get; set; } = SagRowMode.Count;
@@ -41,6 +44,8 @@ public sealed class SagRodParams
     public SagSpanBase SpanBase { get; set; } = SagSpanBase.Axes;
 
     // 2 - Entreterças (1 = entre a 1ª e a 2ª terça, de baixo para cima; T = a de cima)
+    public SagRigidMode RigidMode { get; set; } = SagRigidMode.TopBay;
+    /// <summary>Lista de entreterças rígidas, usada só com <see cref="RigidMode"/> = List.</summary>
     public string RigidBays { get; set; } = "T";
     public string NoRodBays { get; set; } = "";
 
@@ -149,7 +154,29 @@ public sealed class SagRodParams
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
     public string ToJson() => JsonSerializer.Serialize(this, Json);
-    public static SagRodParams FromJson(string json) => JsonSerializer.Deserialize<SagRodParams>(json, Json) ?? new SagRodParams();
+    public static SagRodParams FromJson(string json)
+    {
+        SagRodParams p = JsonSerializer.Deserialize<SagRodParams>(json, Json) ?? new SagRodParams();
+        if (p.SchemaVersion < 2) p.RigidModeFromList();
+        p.SchemaVersion = CurrentSchema;
+        return p;
+    }
+
+    /// <summary>Até a 0.16.4 a aba 2 era só o texto das rígidas ("T", "*", "" ou uma lista): deduz o modo dele.</summary>
+    public void RigidModeFromList()
+    {
+        string s = (RigidBays ?? "").Trim().ToUpperInvariant();
+        RigidMode = s switch { "T" => SagRigidMode.TopBay, "" => SagRigidMode.None, "*" => SagRigidMode.All, _ => SagRigidMode.List };
+    }
+
+    /// <summary>Entreterças com barra rígida, conforme o modo da aba 2.</summary>
+    public HashSet<int> RigidBaySet(int bays) => RigidMode switch
+    {
+        SagRigidMode.TopBay => SagRodGeometry.ParseBays("T", bays),
+        SagRigidMode.All => SagRodGeometry.ParseBays("*", bays),
+        SagRigidMode.List => SagRodGeometry.ParseBays(RigidBays, bays),
+        _ => new HashSet<int>(),
+    };
 }
 
 /// <summary>Terça medida no sistema do telhado: plano médio da alma (Y), espessura da alma, altura (Z0..Z1) e trecho em X.</summary>
@@ -213,8 +240,10 @@ public static class SagRodGeometry
     /// XA/XB: eixos dos pórticos; FaceA/FaceB: faces internas (iguais aos eixos se não houver pórtico medido).
     /// </summary>
     public static SagResult Build(IReadOnlyList<PurlinSection> purlins, double xA, double xB, double faceA, double faceB,
-        SagRodParams p, AngleSize rigid, AngleSize cleat)
+        SagRodParams p, AngleSize rigid, AngleSize cleat, AngleSize? rodAngle = null)
     {
+        // rodAngle: medidas da agulha quando ela é cantoneira (null = barra redonda). Aí cada entreterça com agulha leva a
+        // cantoneira presa por cantoneiras de apoio parafusadas na alma das terças, como a barra rígida.
         var r = new SagResult();
         Validate(purlins, xA, xB, p, r.Errors);
         if (r.Errors.Count > 0) return r;
@@ -222,7 +251,8 @@ public static class SagRodGeometry
         double s0 = p.SpanBase == SagSpanBase.Faces ? faceA : xA, s1 = p.SpanBase == SagSpanBase.Faces ? faceB : xB;
         r.Rows.AddRange(Rows(s0, s1, p));
         int bays = purlins.Count - 1;
-        HashSet<int> rigidBays = ParseBays(p.RigidBays, bays), noRod = ParseBays(p.NoRodBays, bays);
+        HashSet<int> rigidBays = p.RigidBaySet(bays), noRod = ParseBays(p.NoRodBays, bays);
+        if (rodAngle != null) r.Notes.Add("agulha em cantoneira: presa por cantoneiras de apoio parafusadas na alma das terças");
 
         for (int i = 0; i < r.Rows.Count; i++)
             for (int k = 1; k <= bays; k++)
@@ -232,7 +262,10 @@ public static class SagRodGeometry
                 if (!Covers(lo, x) || !Covers(up, x)) { r.Notes.Add($"fila {i + 1}, entreterça {k}: fora do trecho das terças"); continue; }
                 string tag = $"{i + 1}_{k}";
                 if (rigidBays.Contains(k)) Rigid(r, p, lo, up, k - 1, k, x + p.RigidShift, rigid, cleat, tag);
-                else if (!noRod.Contains(k))
+                else if (noRod.Contains(k)) continue;
+                else if (rodAngle is AngleSize ra)
+                    Rigid(r, p, lo, up, k - 1, k, x, ra, cleat, tag, p.RodProfile, p.RodMaterial, "AgulhaL", "Agulha (cantoneira)");
+                else
                 {
                     if (p.DoubleCrossed)
                     {
@@ -284,6 +317,18 @@ public static class SagRodGeometry
             else if (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out int k) && k >= 1 && k <= bays) set.Add(k);
         }
         return set;
+    }
+
+    /// <summary>Perfil de cantoneira pelo nome do catálogo (ex.: "AISC 15.0 Angle equal#@§@#L2X2X1/8", "L 50x50x5", "Cantoneira...").</summary>
+    public static bool IsAngleProfile(string? profile)
+    {
+        string s = (profile ?? "").Trim();
+        if (s.Length == 0) return false;
+        string up = s.ToUpperInvariant();
+        if (up.Contains("ANGLE") || up.Contains("CANTONEIRA") || up.Contains("WINKEL") || up.Contains("CORNIERE")) return true;
+        int k = s.IndexOf("#@§@#", StringComparison.Ordinal);
+        string name = (k >= 0 ? s.Substring(k + 5) : s).Trim().ToUpperInvariant();
+        return name.Length > 1 && name[0] == 'L' && (char.IsDigit(name[1]) || name[1] == ' ' || name[1] == '-');
     }
 
     private static bool Covers(PurlinSection s, double x) => x >= Math.Min(s.X0, s.X1) - 1 && x <= Math.Max(s.X0, s.X1) + 1;
@@ -375,7 +420,8 @@ public static class SagRodGeometry
     /// entrando na entreterça; a rígida encosta na aba B por fora (lado do pórtico B) ou por dentro.
     /// </summary>
     private static void Rigid(SagResult r, SagRodParams p, PurlinSection lo, PurlinSection up, int iLo, int iUp,
-        double xBolt, AngleSize rg, AngleSize cl, string tag)
+        double xBolt, AngleSize rg, AngleSize cl, string tag,
+        string? profile = null, string? material = null, string prefix = "Rigida", string role = "Barra rígida")
     {
         double xBack = xBolt + p.CleatBackToBolt;                    // costas da aba B (lado do pórtico B)
         double loIn = lo.WebY + lo.WebThickness / 2, upIn = up.WebY - up.WebThickness / 2;
@@ -396,7 +442,7 @@ public static class SagRodGeometry
         if (yB - yA < 100) { r.Notes.Add($"rígida {tag}: terças próximas demais"); return; }
         int rigid = Add(r, new SagPart
         {
-            Kind = SagPartKind.Angle, Id = $"Rigida_{tag}", Role = "Barra rígida", Profile = p.RigidProfile, Material = p.RigidMaterial,
+            Kind = SagPartKind.Angle, Id = $"{prefix}_{tag}", Role = role, Profile = profile ?? p.RigidProfile, Material = material ?? p.RigidMaterial,
             Start = new V3(heelX, yA, zfLo), End = new V3(heelX, yB, zfUp), LegA = legH, LegB = legV,
         });
         double zRigidMidLo = zfLo + legV.Z * rg.LegB / 2, zRigidMidUp = zfUp + legV.Z * rg.LegB / 2;
@@ -406,25 +452,25 @@ public static class SagRodGeometry
             double zc = (web.Z0 + web.Z1) / 2;
             int cleat = Add(r, new SagPart
             {
-                Kind = SagPartKind.Angle, Id = $"Rigida_{tag}_C{end}", Role = "Cantoneira de ligação", Profile = p.CleatProfile, Material = p.CleatMaterial,
+                Kind = SagPartKind.Angle, Id = $"{prefix}_{tag}_C{end}", Role = "Cantoneira de ligação", Profile = p.CleatProfile, Material = p.CleatMaterial,
                 Start = new V3(xBack, face, zc - p.CleatLength / 2), End = new V3(xBack, face, zc + p.CleatLength / 2),
                 LegA = Ux * -1, LegB = Uy * inward,
             });
             if (p.PurlinBoltCount > 0)
                 Add(r, new SagPart
                 {
-                    Kind = SagPartKind.Bolt, Id = $"Rigida_{tag}_B{end}", Role = "Parafuso", Origin = new V3(xBolt, web.WebY, zc), Axis = Uy * inward,
+                    Kind = SagPartKind.Bolt, Id = $"{prefix}_{tag}_B{end}", Role = "Parafuso", Origin = new V3(xBolt, web.WebY, zc), Axis = Uy * inward,
                     Across = Uz, Count = p.PurlinBoltCount, Spacing = p.PurlinBoltSpacing, Tolerance = p.PurlinBoltTolerance,
                     BoltGroup = 0, Purlin = idx, Connects = new[] { cleat },
                 });
             double yEnd = end == 0 ? yA : yB;
             double zr = end == 0 ? zRigidMidLo : zRigidMidUp;
             if (p.CleatLink == SagCleatLink.Welded)
-                Weld(r, $"Rigida_{tag}_W{end}", new V3(contact, yEnd, zr), Uz, p.WeldSize, rigid, cleat);
+                Weld(r, $"{prefix}_{tag}_W{end}", new V3(contact, yEnd, zr), Uz, p.WeldSize, rigid, cleat);
             else if (p.RigidBoltCount > 0)
                 Add(r, new SagPart
                 {
-                    Kind = SagPartKind.Bolt, Id = $"Rigida_{tag}_BR{end}", Role = "Parafuso", Origin = new V3(contact, face + inward * p.CleatEndToBolt, zr),
+                    Kind = SagPartKind.Bolt, Id = $"{prefix}_{tag}_BR{end}", Role = "Parafuso", Origin = new V3(contact, face + inward * p.CleatEndToBolt, zr),
                     Axis = Ux * away, Across = Uy * inward, Count = p.RigidBoltCount, Spacing = p.RigidBoltSpacing, Tolerance = p.RigidBoltTolerance,
                     BoltGroup = 1, Connects = new[] { cleat, rigid },
                 });

@@ -123,6 +123,10 @@ public sealed class SagRodJoint : IRule
     {
         filer.ReadVersion();
         _p = ParamFiler<SagRodParams>.Read(filer);
+        // Ligação gravada até a 0.16.4 não tem o modo das rígidas: deduz da lista.
+        object? mode = null;
+        try { mode = filer.ReadItem(nameof(SagRodParams.RigidMode)); } catch (Exception) { }
+        if (mode == null) _p.RigidModeFromList();
         try { _frames = Convert.ToInt32(filer.ReadItem("PasbFrames")); } catch (Exception) { _frames = 0; }
     }
 
@@ -148,11 +152,13 @@ public sealed class SagRodJoint : IRule
         Choice(f, "4 - Base do cálculo", nameof(SagRodParams.SpanBase), "Vão entre eixos dos pórticos", "Vão entre faces dos pórticos");
 
         int e = b.BuildRulePage(SagIds.PageBays, -1, dll, "pasb_ad_entreter.png");
-        Text(e, "1 - Rígidas (ex.: 1 6 T; T = de cima; * = todas)", nameof(SagRodParams.RigidBays));
-        Text(e, "2 - Sem agulha (ex.: 5 8)", nameof(SagRodParams.NoRodBays));
+        Choice(e, "1 - Barra rígida (cantoneira) em", nameof(SagRodParams.RigidMode),
+            "Só na entreterça de cima (cumeeira)", "Nenhuma entreterça", "Todas as entreterças", "Nas entreterças da lista (item 2)");
+        Text(e, "2 - Lista das rígidas: nº de baixo p/ cima", nameof(SagRodParams.RigidBays));
+        Text(e, "3 - Entreterças sem agulha: nº", nameof(SagRodParams.NoRodBays));
 
         int r = b.BuildRulePage(SagIds.PageRod, -1, dll, "pasb_ad_agulha.png");
-        Profile(r, "1 - Perfil da barra lisa", nameof(SagRodParams.RodProfile));
+        Profile(r, "1 - Perfil da agulha (redonda ou cantoneira)", nameof(SagRodParams.RodProfile));
         Material(r, "2 - Material da barra lisa", nameof(SagRodParams.RodMaterial));
         Profile(r, "3 - Perfil da barra roscada (vazio = lisa)", nameof(SagRodParams.RodThreadProfile));
         Material(r, "4 - Material da roscada", nameof(SagRodParams.RodThreadMaterial));
@@ -297,7 +303,10 @@ public sealed class SagRodJoint : IRule
                 Log($"pórticos: A {xA:0.#} (face {faceA:0.#}), B {xB:0.#} (face {faceB:0.#})");
 
                 AngleSize rigid = MeasureAngle(_p.RigidProfile), cleat = MeasureAngle(_p.CleatProfile);
-                SagResult res = SagRodGeometry.Build(purlins, xA, xB, faceA, faceB, _p, rigid, cleat);
+                // Agulha em cantoneira (pelo nome do catálogo ou pela forma da seção): vai com cantoneiras de apoio na alma.
+                AngleSize? rodAngle = SagRodGeometry.IsAngleProfile(_p.RodProfile) ? MeasureAngle(_p.RodProfile) : TryMeasureAngle(_p.RodProfile);
+                if (rodAngle != null) Log($"agulha é cantoneira ({_p.RodProfile}): {rodAngle}");
+                SagResult res = SagRodGeometry.Build(purlins, xA, xB, faceA, faceB, _p, rigid, cleat, rodAngle);
                 foreach (string err in res.Errors) Log("erro: " + err);
                 foreach (string note in res.Notes) Log("aviso: " + note);
                 Log($"filas em {string.Join(" ", res.Rows.Select(x => x.ToString("0.#")))}; peças: {res.Parts.Count}");
@@ -449,7 +458,10 @@ public sealed class SagRodJoint : IRule
     }
 
     /// <summary>Abas e espessura de uma cantoneira do catálogo (viga provisória, fora do desenho). Padrão: L2x2x1/8.</summary>
-    private static AngleSize MeasureAngle(string profile)
+    private static AngleSize MeasureAngle(string profile) => TryMeasureAngle(profile) ?? new AngleSize(50.8, 50.8, 3.175);
+
+    /// <summary>Abas e espessura se a seção for uma cantoneira (contorno em L, um só vértice interno); senão null.</summary>
+    private static AngleSize? TryMeasureAngle(string profile)
     {
         try
         {
@@ -468,8 +480,8 @@ public sealed class SagRodJoint : IRule
                 }
             }
         }
-        catch (Exception ex) { Log($"cantoneira {profile}: não deu para medir ({ex.Message}); usando 50.8 x 3.175"); }
-        return new AngleSize(50.8, 50.8, 3.175);
+        catch (Exception ex) { Log($"cantoneira {profile}: não deu para medir ({ex.Message})"); }
+        return null;
     }
 
     private bool Create(SagResult res, List<Beam> purlins, List<CreatedObjectInformation> created)

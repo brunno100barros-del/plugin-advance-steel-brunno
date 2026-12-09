@@ -538,7 +538,7 @@ internal static class Program
             var thr = r.Parts.First(x => x.Id == ties[0].Id + "_R0");
             True(Math.Abs((thr.End - thr.Start).Length - 75) < 1e-6 && Math.Abs(thr.End.X - thr.Start.X) < 1e-9, "ponta roscada de 75 mm perpendicular à alma");
 
-            var p2 = new SagRodParams { RowMode = SagRowMode.Spacing, RowSpacing = 1500, RigidBays = "", NoRodBays = "2", Ties = false, RodSplice = SagSplice.Lap, DoubleCrossed = false };
+            var p2 = new SagRodParams { RowMode = SagRowMode.Spacing, RowSpacing = 1500, RigidMode = SagRigidMode.None, NoRodBays = "2", Ties = false, RodSplice = SagSplice.Lap, DoubleCrossed = false };
             SagResult r2 = SagRodGeometry.Build(purlins, 0, 3285, 0, 3285, p2, L2, L2);
             True(r2.Rows.Count == 2 && r2.Parts.Count(x => x.Role == "Agulha") == 2, "espaçamento 1500 em 3285: 2 filas; entreterça 2 sem agulha");
             True(r2.Parts.Count(x => x.Kind == SagPartKind.Weld) == 8, "traspasse: 2 cordões em cada ponta");
@@ -546,6 +546,24 @@ internal static class Program
             True(SagRodGeometry.Build(purlins.Take(1).ToList(), 0, 3285, 0, 3285, new SagRodParams(), L2, L2).Errors.Count > 0, "uma terça só é recusada");
             var j = SagRodParams.FromJson(new SagRodParams { RowCount = 5, TieDirection = SagTieDirection.Cross }.ToJson());
             True(j.RowCount == 5 && j.TieDirection == SagTieDirection.Cross, "configuração em JSON");
+
+            // Aba 2: modo das rígidas; configuração antiga (só a lista) migra.
+            True(SagRodParams.FromJson("{\"SchemaVersion\":1,\"RigidBays\":\"1 T\"}").RigidMode == SagRigidMode.List
+                && SagRodParams.FromJson("{\"SchemaVersion\":1,\"RigidBays\":\"\"}").RigidMode == SagRigidMode.None
+                && SagRodParams.FromJson("{\"SchemaVersion\":1,\"RigidBays\":\"T\"}").RigidMode == SagRigidMode.TopBay, "lista antiga vira o modo");
+            True(new SagRodParams { RigidMode = SagRigidMode.All }.RigidBaySet(2).SetEquals(new[] { 1, 2 })
+                && new SagRodParams { RigidMode = SagRigidMode.List, RigidBays = "1" }.RigidBaySet(2).SetEquals(new[] { 1 })
+                && new SagRodParams { RigidMode = SagRigidMode.None, RigidBays = "1 T" }.RigidBaySet(2).Count == 0, "modos das rígidas");
+
+            // Agulha em cantoneira: cada entreterça leva a cantoneira com cantoneiras de apoio parafusadas na alma.
+            True(SagRodGeometry.IsAngleProfile("AISC 15.0 Angle equal#@§@#L2X2X1/8") && SagRodGeometry.IsAngleProfile("Gerdau L#@§@#L 50x50x5")
+                && !SagRodGeometry.IsAngleProfile("AISC RoundBar#@§@#RB 3/8"), "reconhece cantoneira pelo nome");
+            var pa = new SagRodParams { RodProfile = "AISC 15.0 Angle equal#@§@#L1-1/2X1-1/2X1/8", RigidMode = SagRigidMode.None, Ties = false };
+            SagResult ra = SagRodGeometry.Build(purlins, 0, 3285, 0, 3285, pa, L2, L2, new AngleSize(38.1, 38.1, 3.175));
+            True(ra.Errors.Count == 0, string.Join("; ", ra.Errors));
+            True(ra.Parts.Count(x => x.Role == "Agulha (cantoneira)" && x.Kind == SagPartKind.Angle && x.Profile == pa.RodProfile) == 6, "6 agulhas em cantoneira (3 filas x 2 entreterças)");
+            True(ra.Parts.Count(x => x.Role == "Cantoneira de ligação") == 12 && ra.Parts.Count(x => x.Kind == SagPartKind.Bolt && x.Purlin >= 0) == 12, "12 cantoneiras de apoio parafusadas nas terças");
+            True(!ra.Parts.Any(x => x.Kind is SagPartKind.Rod or SagPartKind.ThreadedRod or SagPartKind.Nut), "sem barra redonda, rosca nem porca");
         });
 
         Run("mão francesa: cantoneira na lateral da terça, chapa soldada no banzo, 2 grupos de parafusos", () =>

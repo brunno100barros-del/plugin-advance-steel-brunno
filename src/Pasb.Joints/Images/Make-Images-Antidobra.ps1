@@ -60,11 +60,15 @@ Save $c 'pasb_ad_filas.png'
 
 # 2 - Entreterças
 $c = New-Canvas '2 - Entreterças'; $g = $c[1]; Plan $g 40
-Label $g '1' 2 122 $copper; Label $g '2' 2 72 $copper
+Label $g '1' 2 118 $copper; Label $g '2' 2 68 $copper
+foreach ($x in @(70, 120, 170)) { $g.DrawLine((Pen $rodC 2.5), $x, 148, $x, 102) }
 $g.FillRectangle((Brush $angC), 66, 52, 8, 46); $g.FillRectangle((Brush $angC), 116, 52, 8, 46); $g.FillRectangle((Brush $angC), 166, 52, 8, 46)
-Note $g 'entreterça 1 = entre as 2 de baixo' 190
-Note $g '2 rígidas: ex. "1 6 T" (T = topo)' 204
-Note $g '3 sem agulha: ex. "5 8"' 218
+Label $g 'rígida' 178 66 $ink 7; Label $g 'agulha' 178 116 $ink 7
+Note $g 'entreterça = vão entre 2 terças,' 176
+Note $g 'contada de baixo p/ cima (1, 2...)' 189
+Note $g '1 rígida: topo/nenhuma/todas/lista' 202
+Note $g '2 lista: ex. "1 4" (T = a de cima)' 215
+Note $g '3 sem agulha: ex. "3 5"' 228
 Save $c 'pasb_ad_entreter.png'
 
 # 3 - Barra da agulha
@@ -78,6 +82,7 @@ $g.DrawLine((Pen $rodC 4), 50, 170, 180, 170); $g.DrawLine((Pen $thrC 4), 120, 1
 DimH $g 120 180 150 '8'; DimH $g 180 200 200 '11'
 Note $g '8 de topo ou por traspasse' 214
 Note $g '9 cordão  10 espaço (0 = 5φ)' 228
+Note $g '1 cantoneira: apoio parafusado' 242
 Save $c 'pasb_ad_agulha.png'
 
 # 4 - Porcas e arruelas
