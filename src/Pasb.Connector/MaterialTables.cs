@@ -21,6 +21,10 @@ public enum MaterialTableKind
     Plates,
     /// <summary>Perfis com a numeração (marca) de cada peça: marca, perfil, comprimento e peso. Peça sem marca fica com a marca em branco.</summary>
     Numbered,
+    /// <summary>Chapas com a numeração (marca): marca, espessura, dimensões, quantidade e peso.</summary>
+    NumberedPlates,
+    /// <summary>Parafusos com a numeração (marca): marca, Ø x comprimento, classe, quantidade e peso.</summary>
+    NumberedBolts,
 }
 
 public sealed record TableColumn(string Header, double WidthFactor, bool Numeric);
@@ -46,6 +50,8 @@ public static class MaterialTables
         MaterialTableKind.Anchors => "Chumbadores",
         MaterialTableKind.Plates => "Chapas (por espessura)",
         MaterialTableKind.Numbered => "Perfis por numeração",
+        MaterialTableKind.NumberedPlates => "Chapas por numeração",
+        MaterialTableKind.NumberedBolts => "Parafusos por numeração",
         _ => k.ToString(),
     };
 
@@ -53,6 +59,8 @@ public static class MaterialTables
     public static MaterialTable Build(Extraction x, MaterialTableKind kind, string docName, ItemTarget markField = ItemTarget.Preliminary) => kind switch
     {
         MaterialTableKind.Numbered => Numbered(x, docName, markField),
+        MaterialTableKind.NumberedPlates => NumberedPlates(x, docName, markField),
+        MaterialTableKind.NumberedBolts => NumberedBolts(x, docName, markField),
         MaterialTableKind.Detailed => Detailed(x, docName),
         MaterialTableKind.ProfileSummary => ProfileSummary(x, docName),
         MaterialTableKind.Bolts => Fasteners(x, docName, anchors: false),
@@ -149,6 +157,65 @@ public static class MaterialTables
         if (compounds > 0) notes.Add($"{compounds} viga(s) composta(s) não somada(s): são formadas pelas barras simples listadas.");
         string[] totalRow = { "TOTAL", "", "", "", tQty.ToString(), F(tKg, 2) };
         return new MaterialTable(MaterialTableKind.Numbered, "PERFIS POR NUMERAÇÃO — " + doc, cols, rows, rows.Count > 0 ? totalRow : null, notes);
+    }
+
+    private static List<string> UnnumberedNote(int n, ItemTarget field) =>
+        n > 0 ? new List<string> { $"{n} peça(s) sem numeração em \"{ItemNumbering.TargetName(field)}\": marca em branco." } : new List<string>();
+
+    /// <summary>Chapas por marca + espessura + material; dimensões iguais aparecem, diferentes ficam "vários".</summary>
+    private static MaterialTable NumberedPlates(Extraction x, string doc, ItemTarget field)
+    {
+        var plates = x.Elements.Where(e => e.Category == "plate").Select(e =>
+        {
+            double? l = Num(e, "PlateBase.Length", raw: true), w = Num(e, "PlateBase.Width", raw: true);
+            return (mark: ReadMark(e, field), t: Math.Round(Num(e, "PlateBase.Thickness", raw: true) ?? 0, 2), mat: Str(e, "Material") ?? "-",
+                    dim: l is double a && w is double b ? F(Math.Max(a, b), 0) + " x " + F(Math.Min(a, b), 0) : "", kg: Num(e, "PlateBase.GetWeight"));
+        }).ToList();
+        var groups = plates.GroupBy(p => (p.mark, p.t, p.mat))
+            .OrderBy(g => g.Key.mark.Length == 0 ? 1 : 0).ThenBy(g => g.Key.mark, NaturalComparer.Instance).ThenBy(g => g.Key.t).ThenBy(g => g.Key.mat, StringComparer.Ordinal).ToList();
+        var cols = new[] { C("Marca", 8), N("Espessura (mm)", 10), C("Material", 10), C("Dimensões (mm)", 14), N("Qtde", 6), N("Peso unit. (kg)", 11), N("Peso total (kg)", 11) };
+        var rows = new List<string[]>();
+        int tQty = 0; double tKg = 0;
+        foreach (var g in groups)
+        {
+            var dims = g.Select(p => p.dim).Distinct().ToList();
+            var kgs = g.Where(p => p.kg is not null).Select(p => Math.Round(p.kg!.Value, 2)).Distinct().ToList();
+            double total = g.Sum(p => p.kg ?? 0);
+            rows.Add(new[] { g.Key.mark, F(g.Key.t, 2), g.Key.mat, dims.Count == 1 ? dims[0] : "vários", g.Count().ToString(),
+                             kgs.Count == 1 && g.All(p => p.kg is not null) ? F(kgs[0], 2) : "", F(total, 2) });
+            tQty += g.Count(); tKg += total;
+        }
+        string[] totalRow = { "TOTAL", "", "", "", tQty.ToString(), "", F(tKg, 2) };
+        return new MaterialTable(MaterialTableKind.NumberedPlates, "CHAPAS POR NUMERAÇÃO — " + doc, cols, rows, rows.Count > 0 ? totalRow : null,
+            rows.Count > 0 ? UnnumberedNote(plates.Count(p => p.mark.Length == 0), field) : new List<string>());
+    }
+
+    /// <summary>Parafusos por marca + Ø x comprimento + classe; a quantidade é a de parafusos do padrão, não a de objetos.</summary>
+    private static MaterialTable NumberedBolts(Extraction x, string doc, ItemTarget field)
+    {
+        var bolts = x.Elements.Where(e => e.Category == "bolts").Select(e =>
+        {
+            double? d = Num(e, "ScrewBoltPattern.ScrewDiameter", raw: true), l = Num(e, "ScrewBoltPattern.ScrewLength", raw: true);
+            return (mark: ReadMark(e, field), desc: $"M{F(d, 0)} x {F(l, 0)}", d: d ?? 0, l: l ?? 0, grade: Str(e, "Grade") ?? Str(e, "Material") ?? "-",
+                    qty: Count(e), kg: Num(e, "ScrewBoltPattern.GetWeight"));
+        }).ToList();
+        var groups = bolts.GroupBy(b => (b.mark, b.desc, b.grade))
+            .OrderBy(g => g.Key.mark.Length == 0 ? 1 : 0).ThenBy(g => g.Key.mark, NaturalComparer.Instance).ThenBy(g => g.First().d).ThenBy(g => g.First().l).ToList();
+        var cols = new[] { C("Marca", 8), C("Parafuso (Ø x compr.)", 14), C("Classe", 8), N("Qtde", 7), N("Peso total (kg)", 11) };
+        var rows = new List<string[]>();
+        int tQty = 0; double tKg = 0; bool allKg = true;
+        foreach (var g in groups)
+        {
+            int qty = g.Sum(b => b.qty);
+            double? kg = g.All(b => b.kg is not null) ? g.Sum(b => b.kg!.Value) : null;
+            allKg &= kg is not null;
+            rows.Add(new[] { g.Key.mark, g.Key.desc, g.Key.grade, qty.ToString(), F(kg, 3) });
+            tQty += qty; tKg += kg ?? 0;
+        }
+        var notes = rows.Count > 0 ? UnnumberedNote(bolts.Count(b => b.mark.Length == 0), field) : new List<string>();
+        if (!allKg) notes.Add("Algum peso não foi lido; o total soma só os pesos disponíveis.");
+        string[] totalRow = { "TOTAL", "", "", tQty.ToString(), F(tKg, 3) };
+        return new MaterialTable(MaterialTableKind.NumberedBolts, "PARAFUSOS POR NUMERAÇÃO — " + doc, cols, rows, rows.Count > 0 ? totalRow : null, notes);
     }
 
     /// <summary>Marca gravada no campo escolhido; vazia se não houver (inclui "indefinido"/"undefined" do Advance Steel).</summary>
@@ -277,6 +344,8 @@ public static class MaterialTables
             case "anchors": k = MaterialTableKind.Anchors; return true;
             case "plates": k = MaterialTableKind.Plates; return true;
             case "numbered": k = MaterialTableKind.Numbered; return true;
+            case "numbered_plates": k = MaterialTableKind.NumberedPlates; return true;
+            case "numbered_bolts": k = MaterialTableKind.NumberedBolts; return true;
             default: return false;
         }
     }

@@ -1,4 +1,4 @@
-# Conector IA (versão 0.17.2)
+# Conector IA (versão 0.17.3)
 
 Com o Conector IA, um assistente de IA (Claude Code) **lê o modelo do Advance Steel, exporta IFC e modela pelo próprio PASB**. Desde a 0.16.0 as ferramentas de modelagem do AdvancedSteelMCP (`advsteel_*`) estão **embutidas** no PASB (`Contents\Pasb.Steel.dll`, código MIT, ver THIRD-PARTY-NOTICES.md): basta o servidor `pasb`; o `advance-steel-mcp` separado (Python) não é mais necessário.
 

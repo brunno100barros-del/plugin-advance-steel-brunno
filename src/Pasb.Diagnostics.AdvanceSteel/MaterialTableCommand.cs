@@ -54,6 +54,8 @@ public sealed class MaterialTableCommand
             if (settings.Bolts) kinds.Add(MaterialTableKind.Bolts);
             if (settings.Anchors) kinds.Add(MaterialTableKind.Anchors);
             if (settings.Numbered) kinds.Add(MaterialTableKind.Numbered);
+            if (settings.NumberedPlates) kinds.Add(MaterialTableKind.NumberedPlates);
+            if (settings.NumberedBolts) kinds.Add(MaterialTableKind.NumberedBolts);
             var markField = (ItemTarget)Math.Clamp(settings.MarkField < 0 ? (int)NumberingSettings.Load().Target : settings.MarkField, 0, Enum.GetValues<ItemTarget>().Length - 1);
 
             // 2) Leitura (transação descartada, DBMOD conferido) — antes de qualquer gravação.

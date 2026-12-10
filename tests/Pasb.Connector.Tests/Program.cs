@@ -358,6 +358,39 @@ internal static class Program
             True(ua.Rows.Single(r => r[1] == "U50")[0] == "X7" && ua.Rows.Count(r => r[0] == "") == 2 && ua.Rows.Count == 3, "marca lida do atributo do usuário 1");
         });
 
+        Run("listas por numeração: chapas e parafusos separados, marca em branco quando não numerados", () =>
+        {
+            static string P(string tn, string dt, string v, string? arg = null) =>
+                "{\"technicalName\":\"" + tn + "\",\"declaringType\":\"" + dt + "\"" + (arg != null ? ",\"argument\":\"" + arg + "\"" : "") + ",\"status\":\"Read\",\"rawValue\":" + v + "}";
+            static string Mk(string? m) => m == null ? P("ItemNumber", "AtomicElement", "\"\"") : P("ItemNumber", "AtomicElement", "\"" + m + "\"");
+            static string Pl(string h, double t, double l, double w, double grams, string? m) =>
+                "{\"handle\":\"" + h + "\",\"clrType\":\"A.Plate\",\"inheritance\":[\"Plate\",\"PlateBase\",\"AtomicElement\",\"FilerObject\"],\"properties\":[" + string.Join(",", new[]
+                {
+                    P("Thickness", "PlateBase", t.ToString(System.Globalization.CultureInfo.InvariantCulture)), P("Length", "PlateBase", l.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    P("Width", "PlateBase", w.ToString(System.Globalization.CultureInfo.InvariantCulture)), P("GetWeight", "PlateBase", grams.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    P("Material", "AtomicElement", "\"S275\""), Mk(m),
+                }) + "]}";
+            static string Bo(string h, double d, double l, int n, double grams, string? m) =>
+                "{\"handle\":\"" + h + "\",\"clrType\":\"A.FinitRectScrewBoltPattern\",\"inheritance\":[\"FinitRectScrewBoltPattern\",\"ScrewBoltPattern\",\"BoltPattern\",\"AtomicElement\",\"FilerObject\"],\"properties\":[" + string.Join(",", new[]
+                {
+                    P("ScrewDiameter", "ScrewBoltPattern", d.ToString(System.Globalization.CultureInfo.InvariantCulture)), P("ScrewLength", "ScrewBoltPattern", l.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    P("Grade", "ScrewBoltPattern", "\"10.9\""), P("NumberOfScrews", "BoltPattern", n.ToString()), P("GetWeight", "ScrewBoltPattern", grams.ToString(System.Globalization.CultureInfo.InvariantCulture)), Mk(m),
+                }) + "]}";
+            Extraction x = DiagnosticImporter.Import(Run_, new[]
+            {
+                Pl("P1", 6.3, 200, 100, 989.1, "CH1"), Pl("P2", 6.3, 300, 100, 1483.65, "CH1"), Pl("P3", 12.5, 400, 400, 15700, "CH2"), Pl("P4", 6.3, 150, 100, 741.8, null),
+                Bo("B1", 12, 35, 4, 149.44, "PF1"), Bo("B2", 12, 35, 2, 74.72, "PF1"), Bo("B3", 16, 50, 6, 600, null),
+            });
+            MaterialTable p = MaterialTables.Build(x, MaterialTableKind.NumberedPlates, "T.dwg", ItemTarget.ItemNumber);
+            True(p.Rows.Count == 3 && p.Rows[0][0] == "CH1" && p.Rows[0][4] == "2" && p.Rows[0][3] == "vários", "chapas CH1 agrupadas: " + string.Join(" / ", p.Rows.Select(r => string.Join("|", r))));
+            True(p.Rows[1][0] == "CH2" && p.Rows[1][3] == "400 x 400" && p.Rows[1][5] == "15,70", "CH2 com dimensões e peso unitário");
+            True(p.Rows[2][0] == "" && p.Rows[2][1] == "6,30" && p.Total![4] == "4" && p.Notes.Single().Contains("1 peça(s) sem numeração"), "chapa sem marca fica em branco, com espessura e peso");
+            MaterialTable b = MaterialTables.Build(x, MaterialTableKind.NumberedBolts, "T.dwg", ItemTarget.ItemNumber);
+            True(b.Rows.Count == 2 && b.Rows[0][0] == "PF1" && b.Rows[0][1] == "M12 x 35" && b.Rows[0][3] == "6" && b.Rows[0][4] == "0,224", "parafusos PF1 somam a quantidade: " + string.Join("|", b.Rows[0]));
+            True(b.Rows[1][0] == "" && b.Rows[1][1] == "M16 x 50" && b.Total![3] == "12", "parafuso sem marca em branco; total");
+            True(MaterialTables.Build(x, MaterialTableKind.NumberedBolts, "T.dwg", ItemTarget.Note).Rows.All(r => r[0] == ""), "campo errado = tudo em branco");
+        });
+
         Run("contraventamento: reproduz as medidas do exemplo do SteelX (diagonal 1)", () =>
         {
             var a = new V3(330.0128, 95.7679, 0); var b = new V3(1389.5217, 1353.1876, 0);
