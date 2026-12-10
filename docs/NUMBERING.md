@@ -27,7 +27,7 @@ O botão **Selecionar peças na tela** (coluna da esquerda) esconde a janela, de
 
 ## Lista "Perfis por numeração"
 
-Em **PASB > Lista de material** há a tabela **Perfis por numeração**: marca, perfil, comprimento, peso unitário, quantidade e peso total, uma linha por marca + perfil + comprimento. Escolha na janela o **campo onde a numeração está gravada** (o mesmo de "Gravar em"; por padrão o último usado em Numerar itens). Peça sem numeração fica com a **marca em branco** e as demais colunas preenchidas, depois das numeradas. Vigas compostas não entram na soma.
+Em **PASB > Lista de material** há a tabela **Perfis por numeração**: marca, perfil, comprimento, peso unitário, quantidade e peso total, uma linha por marca + perfil: peças com o mesmo nome ficam agrupadas, mesmo com comprimentos diferentes (aí o comprimento sai como faixa, "60,0 a 339,7", e o peso unitário fica vazio; o peso total é a soma). Escolha na janela o **campo onde a numeração está gravada** (o mesmo de "Gravar em"; por padrão o último usado em Numerar itens). Peça sem numeração fica com a **marca em branco** e as demais colunas preenchidas, depois das numeradas. Vigas compostas não entram na soma.
 
 ## Onde gravar
 

@@ -345,16 +345,17 @@ internal static class Program
             Extraction x = DiagnosticImporter.Import(Run_, new[]
             {
                 Bar("1", "U100", 1000, 10.6, "IT-", "2"), Bar("2", "U100", 1000, 10.6, "IT-", "2"), Bar("3", "HEA200", 3000, 126.9, "IT-", "1"),
-                Bar("4", "U100", 500, 5.3, null, null), Bar("5", "U50", 800, 4, "", "indefinido", "X7"),
+                Bar("4", "U100", 500, 5.3, null, null), Bar("5", "U50", 800, 4, "", "indefinido", "X7"), Bar("6", "U100", 700, 7.4, "IT-", "2"),
             });
             MaterialTable t = MaterialTables.Build(x, MaterialTableKind.Numbered, "T.dwg", ItemTarget.Preliminary);
             True(t.Columns.Select(c => c.Header).SequenceEqual(new[] { "Marca", "Perfil", "Compr. (mm)", "Peso unit. (kg)", "Qtde", "Peso total (kg)" }), "colunas");
-            True(t.Rows.Count == 4 && t.Rows[0][0] == "IT-1" && t.Rows[0][1] == "HEA200" && t.Rows[1][0] == "IT-2" && t.Rows[1][4] == "2", "numeradas primeiro, iguais agrupadas: " + string.Join(" / ", t.Rows.Select(r => string.Join("|", r))));
-            True(t.Rows[1][2] == "1.000,0" && t.Rows[1][3] == "10,60" && t.Rows[1][5] == "21,20", "comprimento e peso: " + string.Join("|", t.Rows[1]));
+            True(t.Rows.Count == 4 && t.Rows[0][0] == "IT-1" && t.Rows[0][1] == "HEA200" && t.Rows[1][0] == "IT-2" && t.Rows[1][4] == "3", "numeradas primeiro, iguais agrupadas: " + string.Join(" / ", t.Rows.Select(r => string.Join("|", r))));
+            True(t.Rows[1][2] == "700,0 a 1.000,0" && t.Rows[1][3] == "" && t.Rows[1][5] == "28,60", "mesma marca agrupada, comprimentos diferentes em faixa: " + string.Join("|", t.Rows[1]));
+            True(t.Rows[0][2] == "3.000,0" && t.Rows[0][3] == "126,90", "marca de comprimento único mostra comprimento e peso unitário");
             True(t.Rows[2][0] == "" && t.Rows[3][0] == "" && t.Rows[2][1] == "U50" && t.Rows[3][1] == "U100", "sem numeração = marca vazia, com o resto preenchido");
             True(t.Notes.Any(n => n.Contains("2 peça(s) sem numeração")), "nota com a quantidade sem numeração");
             MaterialTable ua = MaterialTables.Build(x, MaterialTableKind.Numbered, "T.dwg", ItemTarget.UserAttribute1);
-            True(ua.Rows.Single(r => r[1] == "U50")[0] == "X7" && ua.Rows.Count(r => r[0] == "") == 3, "marca lida do atributo do usuário 1");
+            True(ua.Rows.Single(r => r[1] == "U50")[0] == "X7" && ua.Rows.Count(r => r[0] == "") == 2 && ua.Rows.Count == 3, "marca lida do atributo do usuário 1");
         });
 
         Run("contraventamento: reproduz as medidas do exemplo do SteelX (diagonal 1)", () =>

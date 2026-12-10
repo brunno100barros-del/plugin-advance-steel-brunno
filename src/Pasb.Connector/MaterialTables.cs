@@ -114,7 +114,7 @@ public static class MaterialTables
     // ------------------------------------------------------------------ 2b. perfis por numeração
 
     /// <summary>
-    /// Uma linha por marca + perfil + comprimento (0,1 mm) + peso unitário (0,01 kg); peças sem marca ficam com a marca em branco
+    /// Uma linha por marca + perfil (peças com o mesmo nome agrupadas, mesmo com comprimentos diferentes); peças sem marca ficam com a marca em branco
     /// e vão depois das numeradas. Vigas compostas não entram (são formadas pelas barras simples).
     /// </summary>
     private static MaterialTable Numbered(Extraction x, string doc, ItemTarget field)
@@ -123,21 +123,24 @@ public static class MaterialTables
             .Select(e => (mark: ReadMark(e, field), sec: Str(e, "ProfSectionName") ?? "?",
                           len: Num(e, "Beam.GetLength", raw: true), kg: Num(e, "Beam.GetWeight(1)"))).ToList();
         var groups = bars
-            .GroupBy(b => (b.mark, b.sec, len: b.len is double l ? Math.Round(l, 1) : (double?)null, kg: b.kg is double k ? Math.Round(k, 2) : (double?)null))
+            .GroupBy(b => (b.mark, b.sec))
             .OrderBy(g => g.Key.mark.Length == 0 ? 1 : 0)
             .ThenBy(g => g.Key.mark, NaturalComparer.Instance)
-            .ThenBy(g => g.Key.sec, NaturalComparer.Instance)
-            .ThenByDescending(g => g.Key.len ?? 0).ToList();
-        var cols = new[] { C("Marca", 8), C("Perfil", 14), N("Compr. (mm)", 10), N("Peso unit. (kg)", 11), N("Qtde", 6), N("Peso total (kg)", 11) };
+            .ThenBy(g => g.Key.sec, NaturalComparer.Instance).ToList();
+        var cols = new[] { C("Marca", 8), C("Perfil", 14), N("Compr. (mm)", 12), N("Peso unit. (kg)", 11), N("Qtde", 6), N("Peso total (kg)", 11) };
         var rows = new List<string[]>();
         int tQty = 0; double tKg = 0;
         foreach (var g in groups)
         {
             int qty = g.Count();
-            double? unit = g.Key.kg is null ? null : g.First().kg;
-            double? total = unit is double u ? u * qty : null;
-            rows.Add(new[] { g.Key.mark, g.Key.sec, F(g.Key.len, 1), F(unit, 2), qty.ToString(), F(total, 2) });
-            tQty += qty; tKg += total ?? 0;
+            // Mesma marca e perfil numa linha só. Comprimento e peso unitário aparecem quando são iguais; senão, faixa (comprimento) ou vazio (peso unitário).
+            var lens = g.Where(b => b.len is not null).Select(b => Math.Round(b.len!.Value, 1)).Distinct().OrderBy(v => v).ToList();
+            string len = lens.Count == 0 ? "" : lens.Count == 1 ? F(lens[0], 1) : F(lens[0], 1) + " a " + F(lens[^1], 1);
+            var kgs = g.Where(b => b.kg is not null).Select(b => Math.Round(b.kg!.Value, 2)).Distinct().ToList();
+            string unit = kgs.Count == 1 && g.All(b => b.kg is not null) ? F(kgs[0], 2) : "";
+            double total = g.Sum(b => b.kg ?? 0);
+            rows.Add(new[] { g.Key.mark, g.Key.sec, len, unit, qty.ToString(), F(total, 2) });
+            tQty += qty; tKg += total;
         }
         var notes = new List<string>();
         int unnumbered = bars.Count(b => b.mark.Length == 0);
