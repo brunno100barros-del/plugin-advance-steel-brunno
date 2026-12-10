@@ -17,10 +17,14 @@ public sealed class MaterialListSettings
     public bool Bolts { get; set; } = true;
     public bool Anchors { get; set; } = true;
     public bool Plates { get; set; } = true;
+    /// <summary>Perfis por numeração: marca, perfil, comprimento e peso (marca em branco se a peça não foi numerada).</summary>
+    public bool Numbered { get; set; }
+    /// <summary>Campo onde está a numeração (índice de ItemTarget: 0 preliminar, 1 número do item, 2 nota, 3..12 atributos 1..10); -1 = o último usado em Numerar itens.</summary>
+    public int MarkField { get; set; } = -1;
     /// <summary>Altura do texto em unidades do desenho; 0 = usar a sugestão (2,5 mm × escala de anotação).</summary>
     public double TextHeight { get; set; }
 
-    public bool AnySelected => Detailed || ProfileSummary || Bolts || Anchors || Plates;
+    public bool AnySelected => Detailed || ProfileSummary || Bolts || Anchors || Plates || Numbered;
 
     public static string DefaultPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PASB", "material-list-settings.json");
@@ -62,11 +66,13 @@ public sealed class MaterialListDialog : Form
     private readonly CheckBox _bolts = Check("Parafusos (quantidade por diâmetro x comprimento, classe e norma)");
     private readonly CheckBox _anchors = Check("Chumbadores (quantidade por diâmetro x comprimento)");
     private readonly CheckBox _plates = Check("Chapas (agrupadas por espessura: quantidade, área, peso, pintura)");
+    private readonly CheckBox _numbered = Check("Perfis por numeração (marca, perfil, comprimento e peso; sem numeração = marca em branco)");
+    private readonly ComboBox _markField = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, FlatStyle = FlatStyle.Flat };
     private readonly TextBox _height = new() { Width = 90 };
     private readonly Label _errors = new() { ForeColor = Brand.ErrorText, AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
     private readonly double _suggested;
 
-    public MaterialListDialog(MaterialListSettings settings, double suggestedHeight, string version = "")
+    public MaterialListDialog(MaterialListSettings settings, double suggestedHeight, string version = "", IReadOnlyList<string>? markFields = null, int defaultMarkField = 0)
     {
         Settings = settings;
         _suggested = suggestedHeight;
@@ -74,7 +80,7 @@ public sealed class MaterialListDialog : Form
         BackColor = Back; ForeColor = Text_; Font = Brand.Sans(9f);
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(600, 470);
+        ClientSize = new Size(600, 540);
 
         var col = new FlowLayoutPanel
         {
@@ -82,7 +88,13 @@ public sealed class MaterialListDialog : Form
             Padding = new Padding(14), Margin = new Padding(0),
         };
         col.Controls.Add(Header("TABELAS A INSERIR NO DESENHO"));
-        foreach (CheckBox c in new[] { _detailed, _summary, _bolts, _anchors, _plates }) col.Controls.Add(c);
+        foreach (CheckBox c in new[] { _detailed, _summary, _bolts, _anchors, _plates, _numbered }) col.Controls.Add(c);
+        var ml = new FlowLayoutPanel { AutoSize = true, BackColor = Panel_, Margin = new Padding(20, 0, 0, 0) };
+        ml.Controls.Add(new Label { Text = "Numeração gravada em:", AutoSize = true, ForeColor = Text_, Margin = new Padding(3, 6, 3, 3) });
+        _markField.BackColor = Field; _markField.ForeColor = Text_;
+        _markField.Items.AddRange((markFields ?? new[] { "Numeração preliminar (nativo)" }).Cast<object>().ToArray());
+        ml.Controls.Add(_markField);
+        col.Controls.Add(ml);
         var row = new FlowLayoutPanel { AutoSize = true, BackColor = Panel_, Margin = new Padding(0, 6, 0, 0) };
         var all = Btn("Todas"); var none = Btn("Nenhuma");
         all.Click += (_, _) => SetAll(true); none.Click += (_, _) => SetAll(false);
@@ -112,7 +124,8 @@ public sealed class MaterialListDialog : Form
         cancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
 
         _detailed.Checked = settings.Detailed; _summary.Checked = settings.ProfileSummary; _bolts.Checked = settings.Bolts;
-        _anchors.Checked = settings.Anchors; _plates.Checked = settings.Plates;
+        _anchors.Checked = settings.Anchors; _plates.Checked = settings.Plates; _numbered.Checked = settings.Numbered;
+        _markField.SelectedIndex = Math.Clamp(settings.MarkField >= 0 ? settings.MarkField : defaultMarkField, 0, Math.Max(0, _markField.Items.Count - 1));
         _height.Text = ExportSettings.FormatNumber(settings.TextHeight > 0 ? settings.TextHeight : suggestedHeight, 2);
     }
 
@@ -123,7 +136,8 @@ public sealed class MaterialListDialog : Form
     {
         var errors = new List<string>();
         Settings.Detailed = _detailed.Checked; Settings.ProfileSummary = _summary.Checked; Settings.Bolts = _bolts.Checked;
-        Settings.Anchors = _anchors.Checked; Settings.Plates = _plates.Checked;
+        Settings.Anchors = _anchors.Checked; Settings.Plates = _plates.Checked; Settings.Numbered = _numbered.Checked;
+        Settings.MarkField = Math.Max(0, _markField.SelectedIndex);
         if (!Settings.AnySelected) errors.Add("Marque ao menos uma tabela.");
         if (ExportSettings.TryParseNumber(_height.Text, out double h) && h > 0)
         {
@@ -137,7 +151,7 @@ public sealed class MaterialListDialog : Form
         return errors.Count == 0;
     }
 
-    private void SetAll(bool v) { foreach (CheckBox c in new[] { _detailed, _summary, _bolts, _anchors, _plates }) c.Checked = v; }
+    private void SetAll(bool v) { foreach (CheckBox c in new[] { _detailed, _summary, _bolts, _anchors, _plates, _numbered }) c.Checked = v; }
 
     private static CheckBox Check(string t) => new() { Text = t, AutoSize = true, ForeColor = Text_, Margin = new Padding(3, 5, 3, 5) };
     private static Label Header(string t) => Brand.SectionLabel(t);

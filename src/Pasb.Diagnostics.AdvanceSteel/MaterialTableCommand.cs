@@ -40,7 +40,8 @@ public sealed class MaterialTableCommand
             double suggested = 2.5 * (model ? AnnoScale() : 1.0);
             MaterialListSettings settings = MaterialListSettings.Load();
             double h;
-            using (var dlg = new MaterialListDialog(settings, suggested, Version))
+            using (var dlg = new MaterialListDialog(settings, suggested, Version,
+                       Enum.GetValues<ItemTarget>().Select(ItemNumbering.TargetName).ToList(), (int)NumberingSettings.Load().Target))
             {
                 if (Autodesk.AutoCAD.ApplicationServices.Application.ShowModalDialog(dlg) != DialogResult.OK) { ed.WriteMessage("\nPASB: cancelado.\n"); return; }
                 h = dlg.ChosenTextHeight;
@@ -52,6 +53,8 @@ public sealed class MaterialTableCommand
             if (settings.Plates) kinds.Add(MaterialTableKind.Plates);
             if (settings.Bolts) kinds.Add(MaterialTableKind.Bolts);
             if (settings.Anchors) kinds.Add(MaterialTableKind.Anchors);
+            if (settings.Numbered) kinds.Add(MaterialTableKind.Numbered);
+            var markField = (ItemTarget)Math.Clamp(settings.MarkField < 0 ? (int)NumberingSettings.Load().Target : settings.MarkField, 0, Enum.GetValues<ItemTarget>().Length - 1);
 
             // 2) Leitura (transação descartada, DBMOD conferido) — antes de qualquer gravação.
             var (dir, safe) = Commands.Run(ed, "PASB_LISTA_MATERIAL", () =>
@@ -69,7 +72,7 @@ public sealed class MaterialTableCommand
             var tables = new List<MaterialTable>();
             foreach (MaterialTableKind k in kinds)
             {
-                MaterialTable t = MaterialTables.Build(x, k, docName);
+                MaterialTable t = MaterialTables.Build(x, k, docName, markField);
                 if (t.IsEmpty) ed.WriteMessage($"\nPASB: {MaterialTables.KindName(k)}: nada no modelo; tabela não inserida.");
                 else tables.Add(t);
             }

@@ -55,7 +55,7 @@ public sealed class NumberingDialog : Form
     public ItemOptions Options { get; }
     public ItemResult Result { get; private set; }
     private readonly Extraction _model;
-    private bool _loading = true;
+    private bool _loading = true, _filling;
 
     private readonly DataGridView _cats = new();
     private readonly CheckBox _groupBent = Check("Agrupar vigas curvas e chapas dobradas com as retas/planas");
@@ -120,13 +120,21 @@ public sealed class NumberingDialog : Form
         mid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         mid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         mid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        mid.Controls.Add(Brand.SectionLabel("Prévia"), 0, 0);
+        var head = new FlowLayoutPanel { AutoSize = true, BackColor = Brand.Ink, WrapContents = false, Margin = new Padding(0) };
+        var allOn = Brand.Btn("Marcar todos"); var allOff = Brand.Btn("Desmarcar todos");
+        allOn.Click += (_, _) => SetAllItems(true); allOff.Click += (_, _) => SetAllItems(false);
+        head.Controls.Add(Brand.SectionLabel("Prévia — marque as peças que quer numerar"));
+        head.Controls.Add(allOn); head.Controls.Add(allOff);
+        mid.Controls.Add(head, 0, 0);
         StyleGrid(_preview, rowHeaders: false);
+        _preview.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Numerar", Width = 64 });
         _preview.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Marca", Width = 90 });
         _preview.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tipo", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
         _preview.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Categoria", Width = 110 });
         _preview.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Qtd", Width = 60, DefaultCellStyle = { Alignment = DataGridViewContentAlignment.MiddleRight } });
-        foreach (DataGridViewColumn c in _preview.Columns) { c.ReadOnly = true; c.SortMode = DataGridViewColumnSortMode.NotSortable; }
+        foreach (DataGridViewColumn c in _preview.Columns) { c.ReadOnly = c.Index != 0; c.SortMode = DataGridViewColumnSortMode.NotSortable; }
+        _preview.CurrentCellDirtyStateChanged += (_, _) => { if (_preview.IsCurrentCellDirty) _preview.CommitEdit(DataGridViewDataErrorContexts.Commit); };
+        _preview.CellValueChanged += (_, e) => { if (!_loading && !_filling && e.RowIndex >= 0 && e.ColumnIndex == 0) { if (IsHandleCreated) BeginInvoke(new Action(ToggleItem)); else ToggleItem(); } };
         _preview.DefaultCellStyle.Font = Brand.Mono(9f);
         mid.Controls.Add(_preview, 0, 1);
         mid.Controls.Add(_summary, 0, 2);
@@ -224,12 +232,37 @@ public sealed class NumberingDialog : Form
     {
         if (_loading) return;
         Collect();
+        int top = _preview.FirstDisplayedScrollingRowIndex;
+        _filling = true;
         _preview.Rows.Clear();
-        foreach (ItemRow r in Result.Rows) _preview.Rows.Add(r.Mark, r.Type, ItemNumbering.CategoryName(r.Category), r.Quantity);
+        foreach (ItemCandidate c in Result.Candidates)
+        {
+            int r = _preview.Rows.Add(c.Selected, c.Mark, c.Type, ItemNumbering.CategoryName(c.Category), c.Quantity);
+            _preview.Rows[r].Tag = c.Key;
+        }
+        _filling = false;
+        if (top >= 0 && top < _preview.Rows.Count) _preview.FirstDisplayedScrollingRowIndex = top;
         int byFilter = Result.Excluded.Count(e => e.Reason.StartsWith("filtro", StringComparison.Ordinal));
-        _summary.Text = $"{Result.Rows.Count} item(ns) · {Result.Parts} peça(s) a numerar · {Result.Excluded.Count} fora";
+        _summary.Text = $"{Result.Rows.Count} de {Result.Candidates.Count} item(ns) · {Result.Parts} peça(s) a numerar · {Result.Excluded.Count} fora";
         _outCount.Text = $"{byFilter} peça(s) fora pelos filtros";
         _ok.Enabled = Result.Rows.Count > 0;
+    }
+
+    /// <summary>Lê as caixas "Numerar" da prévia para <see cref="ItemOptions.Skipped"/> e recalcula (as marcas não gastam número nos desmarcados).</summary>
+    private void ToggleItem()
+    {
+        foreach (DataGridViewRow r in _preview.Rows)
+        {
+            if (r.Tag is not string key) continue;
+            if (r.Cells[0].Value is true) Options.Skipped.Remove(key); else Options.Skipped.Add(key);
+        }
+        Refresh_();
+    }
+
+    private void SetAllItems(bool on)
+    {
+        foreach (ItemCandidate c in Result.Candidates) { if (on) Options.Skipped.Remove(c.Key); else Options.Skipped.Add(c.Key); }
+        Refresh_();
     }
 
     private void MoveCategory(int row, int delta)

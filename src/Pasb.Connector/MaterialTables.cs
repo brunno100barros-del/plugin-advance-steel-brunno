@@ -19,6 +19,8 @@ public enum MaterialTableKind
     Anchors,
     /// <summary>Chapas agrupadas por espessura e material.</summary>
     Plates,
+    /// <summary>Perfis com a numeração (marca) de cada peça: marca, perfil, comprimento e peso. Peça sem marca fica com a marca em branco.</summary>
+    Numbered,
 }
 
 public sealed record TableColumn(string Header, double WidthFactor, bool Numeric);
@@ -43,11 +45,14 @@ public static class MaterialTables
         MaterialTableKind.Bolts => "Parafusos",
         MaterialTableKind.Anchors => "Chumbadores",
         MaterialTableKind.Plates => "Chapas (por espessura)",
+        MaterialTableKind.Numbered => "Perfis por numeração",
         _ => k.ToString(),
     };
 
-    public static MaterialTable Build(Extraction x, MaterialTableKind kind, string docName) => kind switch
+    /// <param name="markField">Campo do Advance Steel onde está a numeração (só usado em <see cref="MaterialTableKind.Numbered"/>).</param>
+    public static MaterialTable Build(Extraction x, MaterialTableKind kind, string docName, ItemTarget markField = ItemTarget.Preliminary) => kind switch
     {
+        MaterialTableKind.Numbered => Numbered(x, docName, markField),
         MaterialTableKind.Detailed => Detailed(x, docName),
         MaterialTableKind.ProfileSummary => ProfileSummary(x, docName),
         MaterialTableKind.Bolts => Fasteners(x, docName, anchors: false),
@@ -104,6 +109,69 @@ public static class MaterialTables
         if (compounds > 0) notes.Add($"{compounds} viga(s) composta(s) não somada(s): são formadas pelas barras simples listadas.");
         string[] total = { "TOTAL", "", "", tQty.ToString(), F(tLen, 3), "", F(tKg, 2), F(tPaint, 3) };
         return new MaterialTable(MaterialTableKind.ProfileSummary, "RESUMO DE PERFIS — " + doc, cols, rows, rows.Count > 0 ? total : null, notes);
+    }
+
+    // ------------------------------------------------------------------ 2b. perfis por numeração
+
+    /// <summary>
+    /// Uma linha por marca + perfil + comprimento (0,1 mm) + peso unitário (0,01 kg); peças sem marca ficam com a marca em branco
+    /// e vão depois das numeradas. Vigas compostas não entram (são formadas pelas barras simples).
+    /// </summary>
+    private static MaterialTable Numbered(Extraction x, string doc, ItemTarget field)
+    {
+        var bars = x.Elements.Where(e => e.Category == "beam" && !(e.SourceType ?? "").StartsWith("Compound", StringComparison.Ordinal))
+            .Select(e => (mark: ReadMark(e, field), sec: Str(e, "ProfSectionName") ?? "?",
+                          len: Num(e, "Beam.GetLength", raw: true), kg: Num(e, "Beam.GetWeight(1)"))).ToList();
+        var groups = bars
+            .GroupBy(b => (b.mark, b.sec, len: b.len is double l ? Math.Round(l, 1) : (double?)null, kg: b.kg is double k ? Math.Round(k, 2) : (double?)null))
+            .OrderBy(g => g.Key.mark.Length == 0 ? 1 : 0)
+            .ThenBy(g => g.Key.mark, NaturalComparer.Instance)
+            .ThenBy(g => g.Key.sec, NaturalComparer.Instance)
+            .ThenByDescending(g => g.Key.len ?? 0).ToList();
+        var cols = new[] { C("Marca", 8), C("Perfil", 14), N("Compr. (mm)", 10), N("Peso unit. (kg)", 11), N("Qtde", 6), N("Peso total (kg)", 11) };
+        var rows = new List<string[]>();
+        int tQty = 0; double tKg = 0;
+        foreach (var g in groups)
+        {
+            int qty = g.Count();
+            double? unit = g.Key.kg is null ? null : g.First().kg;
+            double? total = unit is double u ? u * qty : null;
+            rows.Add(new[] { g.Key.mark, g.Key.sec, F(g.Key.len, 1), F(unit, 2), qty.ToString(), F(total, 2) });
+            tQty += qty; tKg += total ?? 0;
+        }
+        var notes = new List<string>();
+        int unnumbered = bars.Count(b => b.mark.Length == 0);
+        if (unnumbered > 0) notes.Add($"{unnumbered} peça(s) sem numeração em \"{ItemNumbering.TargetName(field)}\": marca em branco.");
+        int compounds = x.Elements.Count(e => e.Category == "beam" && (e.SourceType ?? "").StartsWith("Compound", StringComparison.Ordinal));
+        if (compounds > 0) notes.Add($"{compounds} viga(s) composta(s) não somada(s): são formadas pelas barras simples listadas.");
+        string[] totalRow = { "TOTAL", "", "", "", tQty.ToString(), F(tKg, 2) };
+        return new MaterialTable(MaterialTableKind.Numbered, "PERFIS POR NUMERAÇÃO — " + doc, cols, rows, rows.Count > 0 ? totalRow : null, notes);
+    }
+
+    /// <summary>Marca gravada no campo escolhido; vazia se não houver (inclui "indefinido"/"undefined" do Advance Steel).</summary>
+    public static string ReadMark(NeutralElement e, ItemTarget field)
+    {
+        string v = field switch
+        {
+            ItemTarget.Preliminary => (Text(e, "PreliminaryPartPrefix") ?? "") + (Text(e, "PreliminaryPartNumber") ?? ""),
+            ItemTarget.ItemNumber => Text(e, "ItemNumber") ?? "",
+            ItemTarget.Note => Text(e, "Note") ?? "",
+            _ => UserAttr(e, (int)field - (int)ItemTarget.UserAttribute1),
+        };
+        v = v.Trim();
+        return v.Equals("indefinido", StringComparison.OrdinalIgnoreCase) || v.Equals("undefined", StringComparison.OrdinalIgnoreCase) || v == "-" ? "" : v;
+    }
+
+    private static string? Text(NeutralElement e, string name)
+    {
+        NeutralProperty? p = e.Properties.FirstOrDefault(p => p.TechnicalName == name && p.Argument is null && p.Status == PropertyStatus.Read);
+        return p?.RawValue is JsonValue v ? (v.TryGetValue(out string? s) ? s : v.ToString()) : null;
+    }
+
+    private static string UserAttr(NeutralElement e, int idx)
+    {
+        NeutralProperty? p = e.Properties.FirstOrDefault(p => p.TechnicalName == "GetUserAttribute" && p.Argument == idx.ToString(System.Globalization.CultureInfo.InvariantCulture) && p.Status == PropertyStatus.Read);
+        return p?.RawValue is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : "";
     }
 
     // ------------------------------------------------------------------ 3/4. parafusos e chumbadores
@@ -205,6 +273,7 @@ public static class MaterialTables
             case "bolts": k = MaterialTableKind.Bolts; return true;
             case "anchors": k = MaterialTableKind.Anchors; return true;
             case "plates": k = MaterialTableKind.Plates; return true;
+            case "numbered": k = MaterialTableKind.Numbered; return true;
             default: return false;
         }
     }

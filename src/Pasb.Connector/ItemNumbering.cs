@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Pasb.Model;
 
 namespace Pasb.Connector;
@@ -47,6 +48,11 @@ public sealed class ItemOptions
     public bool Descending { get; set; }
     public ItemSortBy SortBy { get; set; } = ItemSortBy.Name;
     public List<ItemFilter> Filters { get; set; } = new();
+    /// <summary>
+    /// Itens (chave <see cref="ItemNumbering.ItemKey"/>) que o usuário desmarcou na prévia: não são numerados e não gastam número.
+    /// Não é gravado nas opções: os itens dependem do modelo aberto.
+    /// </summary>
+    [JsonIgnore] public HashSet<string> Skipped { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Uma linha da prévia: uma marca para todas as peças iguais.</summary>
@@ -57,8 +63,17 @@ public sealed record ItemRow(string Mark, string Number, string Type, ItemCatego
 
 public sealed record ItemExcluded(string Handle, string Type, ItemCategory Category, string Reason);
 
-public sealed record ItemResult(IReadOnlyList<ItemRow> Rows, IReadOnlyList<ItemExcluded> Excluded)
+/// <summary>Um item da prévia (marcado ou não): a janela mostra todos para o usuário escolher quais numerar.</summary>
+public sealed record ItemCandidate(ItemCategory Category, string Type, int Quantity, bool Selected, string Mark)
 {
+    public string Key => ItemNumbering.ItemKey(Category, Type);
+}
+
+public sealed record ItemResult(IReadOnlyList<ItemRow> Rows, IReadOnlyList<ItemExcluded> Excluded, IReadOnlyList<ItemCandidate>? Items = null)
+{
+    /// <summary>Todos os itens que passaram nas categorias e filtros, na ordem da numeração, inclusive os desmarcados.</summary>
+    public IReadOnlyList<ItemCandidate> Candidates => Items ?? Rows.Select(r => new ItemCandidate(r.Category, r.Type, r.Quantity, true, r.Mark)).ToList();
+
     public int Parts => Rows.Sum(r => r.Quantity);
     /// <summary>Handle → (marca completa, prefixo, número).</summary>
     public Dictionary<string, (string mark, string prefix, string number)> Assignments(string prefix) =>
@@ -77,6 +92,9 @@ public static class ItemNumbering
     {
         ItemCategory.Plate => "Chapa", ItemCategory.Beam => "Viga", ItemCategory.Bolt => "Parafuso", ItemCategory.Anchor => "Chumbador", _ => c.ToString(),
     };
+
+    /// <summary>Chave estável de um item (categoria + tipo), usada para marcar/desmarcar na prévia.</summary>
+    public static string ItemKey(ItemCategory c, string type) => c + "|" + type;
 
     public static string TargetName(ItemTarget t) => t switch
     {
@@ -149,6 +167,7 @@ public static class ItemNumbering
         }
 
         var rows = new List<ItemRow>();
+        var items = new List<ItemCandidate>();
         int n = o.Start;
         foreach (ItemCategory cat in o.Order.Where(o.Enabled.Contains))
         {
@@ -159,12 +178,19 @@ public static class ItemNumbering
                 : (o.Descending ? g.OrderByDescending(kv => kv.Key.type, NaturalComparer.Instance) : g.OrderBy(kv => kv.Key.type, NaturalComparer.Instance));
             foreach (var kv in g)
             {
+                if (o.Skipped.Contains(ItemKey(cat, kv.Key.type)))
+                {
+                    items.Add(new ItemCandidate(cat, kv.Key.type, kv.Value.Count, false, ""));
+                    foreach (string h in kv.Value) excluded.Add(new(h, kv.Key.type, cat, "item desmarcado"));
+                    continue;
+                }
                 string number = n.ToString(Inv);
                 rows.Add(new ItemRow(o.Prefix + number, number, kv.Key.type, cat, kv.Value.OrderBy(h => h, StringComparer.OrdinalIgnoreCase).ToList()));
+                items.Add(new ItemCandidate(cat, kv.Key.type, kv.Value.Count, true, o.Prefix + number));
                 n++;
             }
         }
-        return new ItemResult(rows, excluded);
+        return new ItemResult(rows, excluded, items);
     }
 
     // ------------------------------------------------------------------ filtros

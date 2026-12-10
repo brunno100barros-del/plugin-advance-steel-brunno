@@ -17,6 +17,14 @@ O botão **PASB > Numerar itens** (comando `PASB_NUMERAR_ITENS`) faz uma numera�
 - A **ordem das categorias** (setas ↑ ↓) define a sequência das marcas. Dentro de cada categoria, a ordenação é por **nome** ou por **quantidade**, crescente ou decrescente, em ordem "natural" (`4.75 < 12.5`, `U80 < U100`).
 - **Prefixo** e **Começar em** formam a marca, por exemplo `IT-1`, `IT-2`...
 
+## Escolher quais peças numerar
+
+Na prévia, a coluna **Numerar** tem uma caixa por item (cada chapa por espessura, perfil, parafuso por Ø × comprimento). Desmarque os itens que **não** quer numerar: eles não recebem marca, não gastam número (os seguintes sobem) e o campo deles não é alterado. "Marcar todos" / "Desmarcar todos" ajudam em modelos grandes. Em "Mostrar o que saiu" eles aparecem como "item desmarcado". A escolha vale só para a janela aberta (não é lembrada, pois depende do modelo). Dá para numerar aos poucos: rode de novo com outros itens marcados.
+
+## Lista "Perfis por numeração"
+
+Em **PASB > Lista de material** há a tabela **Perfis por numeração**: marca, perfil, comprimento, peso unitário, quantidade e peso total, uma linha por marca + perfil + comprimento. Escolha na janela o **campo onde a numeração está gravada** (o mesmo de "Gravar em"; por padrão o último usado em Numerar itens). Peça sem numeração fica com a **marca em branco** e as demais colunas preenchidas, depois das numeradas. Vigas compostas não entram na soma.
+
 ## Onde gravar
 
 | Opção | Campo do Advance Steel |

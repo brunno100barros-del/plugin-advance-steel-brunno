@@ -285,6 +285,60 @@ internal static class Program
             True(r.Prefix == "IT-" && r.Order[0] == ItemCategory.Beam && !r.Enabled.Contains(ItemCategory.Beam) && r.Filters.Single().Op == FilterOp.IsEmpty, "opções lembradas");
         });
 
+        Run("numeração seletiva: itens desmarcados não são numerados nem gastam número", () =>
+        {
+            const string beam = """{"handle":"B1","clrType":"A.StraightBeam","inheritance":["StraightBeam","Beam","AtomicElement","FilerObject"],"properties":[{"technicalName":"ProfSectionName","declaringType":"Beam","status":"Read","rawValue":"U100"}]}""";
+            const string plate = """{"handle":"P1","clrType":"A.Plate","inheritance":["Plate","PlateBase","AtomicElement","FilerObject"],"properties":[{"technicalName":"Thickness","declaringType":"PlateBase","status":"Read","rawValue":6.3}]}""";
+            Extraction x = DiagnosticImporter.Import(Run_, new[] { beam, plate });
+            var o = new ItemOptions();
+            o.Skipped.Add(ItemNumbering.ItemKey(ItemCategory.Plate, "6.3"));
+            ItemResult r = ItemNumbering.Compute(x, o);
+            True(r.Rows.Single().Type == "U100" && r.Rows.Single().Mark == "1", "só a viga é numerada e começa em 1");
+            True(r.Candidates.Count == 2 && !r.Candidates.Single(c => c.Category == ItemCategory.Plate).Selected, "a chapa continua na lista, desmarcada");
+            True(r.Excluded.Single().Handle == "P1" && r.Excluded.Single().Reason == "item desmarcado", "motivo: item desmarcado");
+            True(!r.Assignments("").ContainsKey("P1"), "peça desmarcada não recebe marca");
+
+            var o2 = new ItemOptions();
+            using var dlg = new NumberingDialog(x, o2);
+            var grid = (System.Windows.Forms.DataGridView)typeof(NumberingDialog).GetField("_preview", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(dlg)!;
+            True(grid.Rows.Count == 2 && grid.Rows[0].Cells[0].Value is true, "prévia traz a caixa Numerar marcada");
+            grid.Rows[0].Cells[0].Value = false;   // chapa
+            True(dlg.Result.Rows.Single().Category == ItemCategory.Beam && dlg.Result.Rows.Single().Mark == "1", "desmarcar na prévia tira a chapa");
+            True(grid.Rows.Count == 2 && grid.Rows[0].Cells[0].Value is false, "a linha desmarcada fica visível para marcar de novo");
+            grid.Rows[0].Cells[0].Value = true;
+            True(dlg.Result.Rows.Count == 2, "marcar de novo volta a numerar");
+        });
+
+        Run("lista de perfis por numeração: marca, perfil, comprimento e peso; sem numeração = marca vazia", () =>
+        {
+            static string P(string tn, string dt, string v, string? arg = null) =>
+                "{\"technicalName\":\"" + tn + "\",\"declaringType\":\"" + dt + "\"" + (arg != null ? ",\"argument\":\"" + arg + "\"" : "") + ",\"status\":\"Read\",\"rawValue\":" + v + "}";
+            static string Bar(string h, string sec, double len, double kg, string? prefix, string? number, string? ua0 = null) =>
+                "{\"handle\":\"" + h + "\",\"clrType\":\"A.StraightBeam\",\"inheritance\":[\"StraightBeam\",\"Beam\",\"AtomicElement\",\"FilerObject\"],\"properties\":[" +
+                string.Join(",", new[]
+                {
+                    P("ProfSectionName", "Beam", "\"" + sec + "\""),
+                    P("GetLength", "Beam", len.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    P("GetWeight", "Beam", (kg * 1000).ToString(System.Globalization.CultureInfo.InvariantCulture), "1"),
+                    prefix == null ? P("Note", "AtomicElement", "\"\"") : P("PreliminaryPartPrefix", "AtomicElement", "\"" + prefix + "\""),
+                    number == null ? P("ItemNumber", "AtomicElement", "\"\"") : P("PreliminaryPartNumber", "AtomicElement", "\"" + number + "\""),
+                    P("GetUserAttribute", "AtomicElement", "\"" + (ua0 ?? "") + "\"", "0"),
+                }) + "]}";
+            Extraction x = DiagnosticImporter.Import(Run_, new[]
+            {
+                Bar("1", "U100", 1000, 10.6, "IT-", "2"), Bar("2", "U100", 1000, 10.6, "IT-", "2"), Bar("3", "HEA200", 3000, 126.9, "IT-", "1"),
+                Bar("4", "U100", 500, 5.3, null, null), Bar("5", "U50", 800, 4, "", "indefinido", "X7"),
+            });
+            MaterialTable t = MaterialTables.Build(x, MaterialTableKind.Numbered, "T.dwg", ItemTarget.Preliminary);
+            True(t.Columns.Select(c => c.Header).SequenceEqual(new[] { "Marca", "Perfil", "Compr. (mm)", "Peso unit. (kg)", "Qtde", "Peso total (kg)" }), "colunas");
+            True(t.Rows.Count == 4 && t.Rows[0][0] == "IT-1" && t.Rows[0][1] == "HEA200" && t.Rows[1][0] == "IT-2" && t.Rows[1][4] == "2", "numeradas primeiro, iguais agrupadas: " + string.Join(" / ", t.Rows.Select(r => string.Join("|", r))));
+            True(t.Rows[1][2] == "1.000,0" && t.Rows[1][3] == "10,60" && t.Rows[1][5] == "21,20", "comprimento e peso: " + string.Join("|", t.Rows[1]));
+            True(t.Rows[2][0] == "" && t.Rows[3][0] == "" && t.Rows[2][1] == "U50" && t.Rows[3][1] == "U100", "sem numeração = marca vazia, com o resto preenchido");
+            True(t.Notes.Any(n => n.Contains("2 peça(s) sem numeração")), "nota com a quantidade sem numeração");
+            MaterialTable ua = MaterialTables.Build(x, MaterialTableKind.Numbered, "T.dwg", ItemTarget.UserAttribute1);
+            True(ua.Rows.Single(r => r[1] == "U50")[0] == "X7" && ua.Rows.Count(r => r[0] == "") == 3, "marca lida do atributo do usuário 1");
+        });
+
         Run("contraventamento: reproduz as medidas do exemplo do SteelX (diagonal 1)", () =>
         {
             var a = new V3(330.0128, 95.7679, 0); var b = new V3(1389.5217, 1353.1876, 0);
