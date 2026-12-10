@@ -53,6 +53,11 @@ public sealed class ItemOptions
     /// Não é gravado nas opções: os itens dependem do modelo aberto.
     /// </summary>
     [JsonIgnore] public HashSet<string> Skipped { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Handles das peças que o usuário clicou na tela. null = sem seleção (vale o modelo todo); com valor, só essas peças entram
+    /// (as categorias, filtros e itens desmarcados continuam valendo). Não é gravado nas opções.
+    /// </summary>
+    [JsonIgnore] public HashSet<string>? OnlyHandles { get; set; }
 }
 
 /// <summary>Uma linha da prévia: uma marca para todas as peças iguais.</summary>
@@ -158,6 +163,7 @@ public static class ItemNumbering
         {
             if (Classify(e) is not { } c) continue;
             string handle = e.SourceHandle ?? "?";
+            if (o.OnlyHandles != null && !o.OnlyHandles.Contains(handle)) { excluded.Add(new(handle, c.type, c.cat, "fora da seleção na tela")); continue; }
             if (!o.Enabled.Contains(c.cat)) { excluded.Add(new(handle, c.type, c.cat, "categoria desmarcada")); continue; }
             ItemFilter? failed = o.Filters.FirstOrDefault(f => !Passes(e, c.type, f));
             if (failed != null) { excluded.Add(new(handle, c.type, c.cat, "filtro: " + failed)); continue; }

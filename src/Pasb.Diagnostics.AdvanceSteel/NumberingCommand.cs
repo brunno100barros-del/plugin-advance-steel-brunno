@@ -52,6 +52,12 @@ public sealed class NumberingCommand
             ItemResult result;
             using (var dlg = new NumberingDialog(x, options, Version))
             {
+                dlg.PickFromScreen = () =>
+                {
+                    PromptSelectionResult sel = ed.GetSelection(new PromptSelectionOptions { MessageForAdding = "\nPASB: clique nas peças a numerar e tecle Enter: " });
+                    if (sel.Status != PromptStatus.OK) return null;
+                    return sel.Value.GetObjectIds().Select(i => i.Handle.Value.ToString("X", CultureInfo.InvariantCulture)).ToList();
+                };
                 if (Autodesk.AutoCAD.ApplicationServices.Application.ShowModalDialog(dlg) != DialogResult.OK) { ed.WriteMessage("\nPASB: numeração cancelada.\n"); return; }
                 result = dlg.Result;
             }

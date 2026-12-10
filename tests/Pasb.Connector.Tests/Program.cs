@@ -309,6 +309,24 @@ internal static class Program
             True(dlg.Result.Rows.Count == 2, "marcar de novo volta a numerar");
         });
 
+        Run("numeração: selecionar peças na tela é opcional e soma com filtros e itens", () =>
+        {
+            static string B(string h, string sec) => "{\"handle\":\"" + h + "\",\"clrType\":\"A.StraightBeam\",\"inheritance\":[\"StraightBeam\",\"Beam\",\"AtomicElement\",\"FilerObject\"],\"properties\":[{\"technicalName\":\"ProfSectionName\",\"declaringType\":\"Beam\",\"status\":\"Read\",\"rawValue\":\"" + sec + "\"}]}";
+            const string plate = """{"handle":"P1","clrType":"A.Plate","inheritance":["Plate","PlateBase","AtomicElement","FilerObject"],"properties":[{"technicalName":"Thickness","declaringType":"PlateBase","status":"Read","rawValue":6.3}]}""";
+            Extraction x = DiagnosticImporter.Import(Run_, new[] { B("1A", "U100"), B("1B", "U100"), B("1C", "W200x15"), plate });
+            True(ItemNumbering.Compute(x, new ItemOptions()).Parts == 4, "sem seleção: modelo todo");
+            var o = new ItemOptions { OnlyHandles = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { "1a", "1c" } };
+            ItemResult r = ItemNumbering.Compute(x, o);
+            True(r.Parts == 2 && r.Rows.Select(w => w.Type + "x" + w.Quantity).SequenceEqual(new[] { "U100x1", "W200x15x1" }), "só as clicadas, marcas seguidas: " + string.Join(",", r.Rows.Select(w => w.Mark + w.Type)));
+            True(r.Excluded.Count(e => e.Reason == "fora da seleção na tela") == 2, "as outras ficam fora e sem alterar");
+            o.Enabled.Remove(ItemCategory.Beam);
+            True(ItemNumbering.Compute(x, o).Rows.Count == 0, "categoria desmarcada continua valendo");
+            using var dlg = new NumberingDialog(x, new ItemOptions());
+            dlg.PickFromScreen = () => new[] { "1B", "P1" };
+            typeof(NumberingDialog).GetMethod("PickParts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(dlg, null);
+            True(dlg.Result.Parts == 2 && dlg.Options.OnlyHandles!.Count == 2, "janela usa a seleção feita na tela");
+        });
+
         Run("lista de perfis por numeração: marca, perfil, comprimento e peso; sem numeração = marca vazia", () =>
         {
             static string P(string tn, string dt, string v, string? arg = null) =>

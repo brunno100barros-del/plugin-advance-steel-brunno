@@ -54,6 +54,12 @@ public sealed class NumberingDialog : Form
 {
     public ItemOptions Options { get; }
     public ItemResult Result { get; private set; }
+    /// <summary>
+    /// Chamada pelo botão "Selecionar peças na tela": o comando esconde a janela, deixa o usuário clicar nas peças e devolve os handles
+    /// (null = cancelou). Fica null fora do Advance Steel (botão desligado).
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<IReadOnlyCollection<string>?>? PickFromScreen { get; set; }
     private readonly Extraction _model;
     private bool _loading = true, _filling;
 
@@ -68,6 +74,8 @@ public sealed class NumberingDialog : Form
     private readonly ComboBox _fField = Combo(250), _fOp = Combo(120);
     private readonly TextBox _fValue = new() { Width = 124 };
     private readonly ListBox _filters = new() { Width = 252, Height = 170, IntegralHeight = false };
+    private readonly Label _picked = new() { AutoSize = false, Width = 270, Height = 34, ForeColor = Brand.Muted, Font = Brand.Sans(8f), Margin = new Padding(3, 4, 3, 2) };
+    private readonly Button _pick = Brand.Btn("Selecionar peças na tela"), _unpick = Brand.Btn("Usar o modelo todo");
     private readonly Label _outCount = new() { AutoSize = true, ForeColor = Brand.Muted };
     private readonly Button _ok = Brand.Btn("Numerar", primary: true), _cancel = Brand.Btn("Cancelar");
 
@@ -113,6 +121,9 @@ public sealed class NumberingDialog : Form
         left.Controls.Add(_start);
         left.Controls.Add(Brand.SectionLabel("Ordenação"));
         left.Controls.Add(_order); left.Controls.Add(_sortBy);
+        left.Controls.Add(Brand.SectionLabel("Seleção na tela (opcional)"));
+        left.Controls.Add(Note("Clique com o mouse nas peças que quer numerar. É uma opção a mais: filtros, itens marcados e categorias continuam valendo."));
+        left.Controls.Add(_pick); left.Controls.Add(_unpick); left.Controls.Add(_picked);
         root.Controls.Add(left, 0, 0);
 
         // ---- centro: prévia
@@ -186,6 +197,9 @@ public sealed class NumberingDialog : Form
         _order.SelectedIndexChanged += (_, _) => Refresh_();
         _sortBy.SelectedIndexChanged += (_, _) => Refresh_();
         _fOp.SelectedIndexChanged += (_, _) => _fValue.Enabled = _fOp.SelectedItem is Item<FilterOp> sel && sel.Value is not (FilterOp.IsEmpty or FilterOp.IsNotEmpty);
+        _pick.Width = 270; _unpick.Width = 270;
+        _pick.Click += (_, _) => PickParts();
+        _unpick.Click += (_, _) => { Options.OnlyHandles = null; Refresh_(); };
         add.Click += (_, _) => AddFilter();
         _fValue.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { AddFilter(); e.SuppressKeyPress = true; } };
         clear.Click += (_, _) => { Options.Filters.Clear(); LoadFilters(); Refresh_(); };
@@ -244,11 +258,28 @@ public sealed class NumberingDialog : Form
         if (top >= 0 && top < _preview.Rows.Count) _preview.FirstDisplayedScrollingRowIndex = top;
         int byFilter = Result.Excluded.Count(e => e.Reason.StartsWith("filtro", StringComparison.Ordinal));
         _summary.Text = $"{Result.Rows.Count} de {Result.Candidates.Count} item(ns) · {Result.Parts} peça(s) a numerar · {Result.Excluded.Count} fora";
+        int outside = Result.Excluded.Count(e => e.Reason.StartsWith("fora da seleção", StringComparison.Ordinal));
+        _picked.Text = Options.OnlyHandles == null ? "Sem seleção: vale o modelo todo." : $"{Options.OnlyHandles.Count} peça(s) selecionada(s) na tela; {outside} do modelo ficam de fora.";
+        _unpick.Enabled = Options.OnlyHandles != null;
+        _pick.Enabled = PickFromScreen != null;
         _outCount.Text = $"{byFilter} peça(s) fora pelos filtros";
         _ok.Enabled = Result.Rows.Count > 0;
     }
 
     /// <summary>Lê as caixas "Numerar" da prévia para <see cref="ItemOptions.Skipped"/> e recalcula (as marcas não gastam número nos desmarcados).</summary>
+    private void PickParts()
+    {
+        if (PickFromScreen == null) return;
+        Visible = false;
+        IReadOnlyCollection<string>? h;
+        try { h = PickFromScreen(); } finally { Visible = true; Activate(); }
+        if (h == null) return;
+        if (h.Count == 0) { MessageBox.Show(this, "Nenhuma peça foi selecionada; a seleção anterior foi mantida.", "PASB", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        Options.OnlyHandles = new HashSet<string>(h, StringComparer.OrdinalIgnoreCase);
+        Options.Skipped.Clear();
+        Refresh_();
+    }
+
     private void ToggleItem()
     {
         foreach (DataGridViewRow r in _preview.Rows)
