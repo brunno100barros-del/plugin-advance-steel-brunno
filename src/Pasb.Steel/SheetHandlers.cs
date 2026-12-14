@@ -30,136 +30,56 @@ namespace Pasb.Steel
 
         // ------------------------------------------------------------------ leitura
 
+        /// <summary>
+        /// Lista os detalhes e as cotas da folha aberta, SEM ler as linhas das vistas.
+        /// A 0.18.0/0.18.1 explodiam o ASTXDETAIL para pegar eixos e vértices; isso derrubou o Advance Steel duas vezes
+        /// (erro fatal no Explode nativo, também com todas as cotas íntegras), então a leitura de geometria foi retirada.
+        /// </summary>
         public static JsonNode ReadSheetView(Params p)
         {
             AcDoc doc = As.Doc;
             AcDb.Database db = doc.Database;
             string onlyDetail = p.Str("detail");
-            bool vertices = p.Bool("include_vertices", false);
-            int maxPoints = Math.Clamp(p.Int("max_points", 2000), 1, 20000);
-            double[] box = Box(p);
 
             using AcDb.Transaction tr = db.TransactionManager.StartOpenCloseTransaction();
             AcDb.BlockTableRecord sheet = CurrentSheet(doc, tr, out string layout);
             List<DetailInfo> details = Details(tr, sheet);
+            if (onlyDetail != null && !details.Any(d => string.Equals(d.Handle, onlyDetail, StringComparison.OrdinalIgnoreCase)))
+                throw new McpException($"Detail '{onlyDetail}' not found on layout '{layout}'. Details: {string.Join(", ", details.Select(d => d.Handle))}.");
+
+            var dims = new JsonArray();
+            var broken = new List<string>();
+            foreach (AcDb.ObjectId id in sheet)
+            {
+                if (id.ObjectClass.DxfName != DimensionClass || id.IsErased) continue;
+                JsonArray box = null;
+                try
+                {
+                    AcDb.Extents3d x = ((AcDb.Entity)tr.GetObject(id, AcDb.OpenMode.ForRead)).GeometricExtents;
+                    if (Finite(x.MinPoint) && Finite(x.MaxPoint) && x.MaxPoint.X >= x.MinPoint.X && x.MaxPoint.Y >= x.MinPoint.Y)
+                        box = new JsonArray(Geo.R(x.MinPoint.X), Geo.R(x.MinPoint.Y), Geo.R(x.MaxPoint.X), Geo.R(x.MaxPoint.Y));
+                }
+                catch (Exception) { }
+                if (box == null) broken.Add(id.Handle.ToString());
+                else dims.Add(new JsonObject { ["handle"] = id.Handle.ToString(), ["box"] = box });
+            }
+
             var result = new JsonObject
             {
                 ["layout"] = layout,
-                ["details"] = Json.Array(details.Select(d => (JsonNode)new JsonObject
-                {
-                    ["handle"] = d.Handle,
-                    ["box"] = new JsonArray(Geo.R(d.Min.X), Geo.R(d.Min.Y), Geo.R(d.Max.X), Geo.R(d.Max.Y)),
-                })),
-                ["dimensions_on_sheet"] = sheet.Cast<AcDb.ObjectId>().Count(id => id.ObjectClass.DxfName == DimensionClass),
-            };
-            // Cota do Advance Steel que perdeu os pontos (ex.: depois de "Atualizar detalhes") fica sem geometria;
-            // explodir o detalhe com ela dentro derrubou o Advance Steel (erro fatal, 0.18.0). Nunca explode nesse caso.
-            List<string> broken = BrokenDimensions(tr, sheet);
-            if (broken.Count > 0) result["broken_dimensions"] = Json.Strings(broken);
-
-            IEnumerable<DetailInfo> chosen = onlyDetail != null
-                ? details.Where(d => string.Equals(d.Handle, onlyDetail, StringComparison.OrdinalIgnoreCase))
-                : details.Count == 1 ? details : Enumerable.Empty<DetailInfo>();
-            if (onlyDetail != null && !chosen.Any())
-                throw new McpException($"Detail '{onlyDetail}' not found on layout '{layout}'. Details: {string.Join(", ", details.Select(d => d.Handle))}.");
-            if (!chosen.Any())
-            {
-                result["hint"] = "Several details on this sheet: call again with detail=<handle> to get its geometry.";
-                return result;
-            }
-
-            if (broken.Count > 0)
-                throw new McpException(
-                    $"The sheet has {broken.Count} Advance Steel dimension(s) without geometry (they lost their points, e.g. after " +
-                    $"'Update details'): {string.Join(", ", broken)}. Reading the view geometry with them on the sheet can crash " +
-                    "Advance Steel, so nothing was read. Ask the user to delete them (select and Delete) or erase them with " +
-                    "advsteel_dimension_sheet erase=[...], then read again.");
-            if (chosen.Any(d => !Sane(d)))
-                throw new McpException("The detail box looks invalid (detail being updated?). Ask the user to finish 'Update details', then read again.");
-
-            var views = new JsonArray();
-            foreach (DetailInfo d in chosen) views.Add(Geometry(tr, d, box, vertices, maxPoints));
-            result["geometry"] = views;
-            return result;
-        }
-
-        private static JsonObject Geometry(AcDb.Transaction tr, DetailInfo d, double[] box, bool vertices, int maxPoints)
-        {
-            var hAxes = new SortedSet<(double y, double x0, double x1)>();
-            var vAxes = new SortedSet<(double x, double y0, double y1)>();
-            var inclined = new SortedSet<(double, double, double, double)>();
-            var points = new SortedSet<(double x, double y)>();
-            var holes = new SortedSet<(double x, double y, double r)>();
-            var texts = new List<string>();
-            int outlines = 0, hidden = 0;
-
-            var entity = (AcDb.Entity)tr.GetObject(d.Id, AcDb.OpenMode.ForRead);
-            var parts = new AcDb.DBObjectCollection();
-            entity.Explode(parts);
-            try
-            {
-                foreach (AcDb.DBObject o in parts)
-                {
-                    if (o is AcDb.Entity e && e.Layer.StartsWith("AS_DIM", StringComparison.OrdinalIgnoreCase)) continue;
-                    switch (o)
+                ["details"] = Json.Array(details
+                    .Where(d => onlyDetail == null || string.Equals(d.Handle, onlyDetail, StringComparison.OrdinalIgnoreCase))
+                    .Select(d => (JsonNode)new JsonObject
                     {
-                        case AcDb.Line l:
-                        {
-                            AcGe.Point3d a = l.StartPoint, b = l.EndPoint;
-                            if (!Inside(box, a) && !Inside(box, b)) break;
-                            string kind = LineKind(l.Linetype);
-                            if (kind == "hidden") { hidden++; break; }
-                            if (kind == "axis")
-                            {
-                                if (Math.Abs(a.Y - b.Y) < Eps) hAxes.Add((R4(a.Y), R4(Math.Min(a.X, b.X)), R4(Math.Max(a.X, b.X))));
-                                else if (Math.Abs(a.X - b.X) < Eps) vAxes.Add((R4(a.X), R4(Math.Min(a.Y, b.Y)), R4(Math.Max(a.Y, b.Y))));
-                                else inclined.Add((R4(a.X), R4(a.Y), R4(b.X), R4(b.Y)));
-                                break;
-                            }
-                            outlines++;
-                            if (vertices)
-                            {
-                                if (Inside(box, a)) points.Add((R4(a.X), R4(a.Y)));
-                                if (Inside(box, b)) points.Add((R4(b.X), R4(b.Y)));
-                            }
-                            break;
-                        }
-                        case AcDb.Circle c when Inside(box, c.Center):
-                            holes.Add((R4(c.Center.X), R4(c.Center.Y), R4(c.Radius)));
-                            break;
-                        case AcDb.DBText t when !string.IsNullOrWhiteSpace(t.TextString):
-                            texts.Add(t.TextString.Trim());
-                            break;
-                    }
-                }
-            }
-            finally
-            {
-                foreach (AcDb.DBObject o in parts) o.Dispose();
-            }
-
-            var g = new JsonObject
-            {
-                ["detail"] = d.Handle,
-                ["box"] = new JsonArray(Geo.R(d.Min.X), Geo.R(d.Min.Y), Geo.R(d.Max.X), Geo.R(d.Max.Y)),
-                ["texts"] = Json.Strings(texts.Distinct()),
-                ["axes_horizontal"] = Json.Array(hAxes.Select(a => (JsonNode)new JsonArray(a.y, a.x0, a.x1))),
-                ["axes_vertical"] = Json.Array(vAxes.Select(a => (JsonNode)new JsonArray(a.x, a.y0, a.y1))),
-                ["axes_inclined"] = Json.Array(inclined.Select(a => (JsonNode)new JsonArray(a.Item1, a.Item2, a.Item3, a.Item4))),
-                ["holes"] = Json.Array(holes.Select(h => (JsonNode)new JsonArray(h.x, h.y, h.r))),
-                ["outline_lines"] = outlines,
-                ["hidden_lines"] = hidden,
-                ["note"] = "Sheet coordinates (paper units). axes_horizontal = [y, x_start, x_end], axes_vertical = [x, y_start, y_end]: " +
-                           "the part axes (system lines); their ends are good dimension points. Pass box=[xmin,ymin,xmax,ymax] and " +
-                           "include_vertices=true to get the part outline vertices of a region.",
+                        ["handle"] = d.Handle,
+                        ["box"] = new JsonArray(Geo.R(d.Min.X), Geo.R(d.Min.Y), Geo.R(d.Max.X), Geo.R(d.Max.Y)),
+                    })),
+                ["dimensions"] = dims,
+                ["note"] = "Geometry of the views (axes, vertices) is no longer read: exploding the detail crashed Advance Steel. " +
+                           "Dimension points must come from elsewhere (known sheet coordinates).",
             };
-            if (vertices)
-            {
-                g["vertices_total"] = points.Count;
-                g["vertices"] = Json.Array(points.Take(maxPoints).Select(v => (JsonNode)new JsonArray(v.x, v.y)));
-                if (points.Count > maxPoints) g["vertices_truncated"] = true;
-            }
-            return g;
+            if (broken.Count > 0) result["broken_dimensions"] = Json.Strings(broken);
+            return result;
         }
 
         // ------------------------------------------------------------------ cota
@@ -311,29 +231,7 @@ namespace Pasb.Steel
             return list;
         }
 
-        /// <summary>Cotas do Advance Steel sem geometria válida (perderam os pontos).</summary>
-        private static List<string> BrokenDimensions(AcDb.Transaction tr, AcDb.BlockTableRecord sheet)
-        {
-            var broken = new List<string>();
-            foreach (AcDb.ObjectId id in sheet)
-            {
-                if (id.ObjectClass.DxfName != DimensionClass || id.IsErased) continue;
-                bool ok;
-                try
-                {
-                    AcDb.Extents3d x = ((AcDb.Entity)tr.GetObject(id, AcDb.OpenMode.ForRead)).GeometricExtents;
-                    ok = Finite(x.MinPoint) && Finite(x.MaxPoint) && x.MaxPoint.X >= x.MinPoint.X && x.MaxPoint.Y >= x.MinPoint.Y;
-                }
-                catch (Exception) { ok = false; }
-                if (!ok) broken.Add(id.Handle.ToString());
-            }
-            return broken;
-        }
-
         private static bool Finite(AcGe.Point3d p) => double.IsFinite(p.X) && double.IsFinite(p.Y) && double.IsFinite(p.Z);
-
-        private static bool Sane(DetailInfo d) =>
-            Finite(d.Min) && Finite(d.Max) && d.Max.X > d.Min.X && d.Max.Y > d.Min.Y && d.Max.X - d.Min.X < 1e6 && d.Max.Y - d.Min.Y < 1e6;
 
         /// <summary>Apaga cotas do Advance Steel (só ASTXDIMLINE) pelos handles.</summary>
         private static List<string> EraseDimensions(AcDb.Database db, List<string> handles)
@@ -370,29 +268,6 @@ namespace Pasb.Steel
             return set;
         }
 
-        /// <summary>axis = linha de eixo (traço-ponto), hidden = oculta (tracejada), outline = contorno.</summary>
-        internal static string LineKind(string linetype)
-        {
-            string lt = (linetype ?? "").ToUpperInvariant();
-            if (lt.Contains("ISO04") || lt.Contains("ISO08") || lt.Contains("ISO09") || lt.Contains("ISO10") || lt.Contains("ISO12")
-                || lt.Contains("CENTER") || lt.Contains("DASHDOT") || lt.Contains("PHANTOM") || lt.Contains("EIXO")) return "axis";
-            if (lt.Contains("ISO02") || lt.Contains("ISO03") || lt.Contains("HIDDEN") || lt.Contains("DASHED") || lt.Contains("OCULT"))
-                return "hidden";
-            return "outline";
-        }
-
-        private static double[] Box(Params p)
-        {
-            if (p.Node("box") is not JsonArray a) return null;
-            if (a.Count != 4) throw new McpException("box must be [xmin, ymin, xmax, ymax] (sheet coordinates).");
-            double[] v = a.Select(n => n.GetValue<double>()).ToArray();
-            return new[] { Math.Min(v[0], v[2]), Math.Min(v[1], v[3]), Math.Max(v[0], v[2]), Math.Max(v[1], v[3]) };
-        }
-
-        private static bool Inside(double[] box, AcGe.Point3d pt) =>
-            box == null || (pt.X >= box[0] - Eps && pt.X <= box[2] + Eps && pt.Y >= box[1] - Eps && pt.Y <= box[3] + Eps);
-
-        private static double R4(double d) => Math.Round(d, 4, MidpointRounding.AwayFromZero);
 
         private static AcGe.Point3d ToAc(Autodesk.AdvanceSteel.Geometry.Point3d p) => new(p.x, p.y, 0);
     }

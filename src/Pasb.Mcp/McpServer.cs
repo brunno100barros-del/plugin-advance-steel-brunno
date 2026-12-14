@@ -95,8 +95,8 @@ public sealed class McpServer
                 "(cada chamada de criação/alteração é UM passo de desfazer e é desfeita por inteiro se algo falhar); " +
                 "4) conferir com advsteel_capture_view (devolve uma imagem) ou advsteel_get_objects; " +
                 "5) produção: advsteel_run_numbering e depois advsteel_bill_of_materials. " +
-                "Prancha (folha de detalhe aberta): advsteel_read_sheet_view para pegar eixos/vértices exatos e advsteel_dimension_sheet " +
-                "para cotas nativas (cadeia entre eixos, total por fora, linha de cota fora das peças). " +
+                "Prancha (folha de detalhe aberta): advsteel_read_sheet_view lista detalhes e cotas (não lê as linhas das vistas) e " +
+                "advsteel_dimension_sheet cria cotas nativas com pontos exatos (cadeia entre eixos, total por fora). " +
                 "O que não tiver ferramenta própria: advsteel_run_csharp (API .NET completa do Advance Steel); confira as assinaturas com " +
                 "advsteel_api_help antes e use dry_run=true para testar scripts arriscados.\n" +
                 "O Advance Steel precisa estar aberto, com um desenho e sem comando ativo. Pergunte antes de apagar ou fazer grandes mudanças.",
