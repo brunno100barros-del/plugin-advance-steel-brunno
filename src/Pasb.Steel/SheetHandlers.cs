@@ -52,6 +52,10 @@ namespace Pasb.Steel
                 })),
                 ["dimensions_on_sheet"] = sheet.Cast<AcDb.ObjectId>().Count(id => id.ObjectClass.DxfName == DimensionClass),
             };
+            // Cota do Advance Steel que perdeu os pontos (ex.: depois de "Atualizar detalhes") fica sem geometria;
+            // explodir o detalhe com ela dentro derrubou o Advance Steel (erro fatal, 0.18.0). Nunca explode nesse caso.
+            List<string> broken = BrokenDimensions(tr, sheet);
+            if (broken.Count > 0) result["broken_dimensions"] = Json.Strings(broken);
 
             IEnumerable<DetailInfo> chosen = onlyDetail != null
                 ? details.Where(d => string.Equals(d.Handle, onlyDetail, StringComparison.OrdinalIgnoreCase))
@@ -63,6 +67,15 @@ namespace Pasb.Steel
                 result["hint"] = "Several details on this sheet: call again with detail=<handle> to get its geometry.";
                 return result;
             }
+
+            if (broken.Count > 0)
+                throw new McpException(
+                    $"The sheet has {broken.Count} Advance Steel dimension(s) without geometry (they lost their points, e.g. after " +
+                    $"'Update details'): {string.Join(", ", broken)}. Reading the view geometry with them on the sheet can crash " +
+                    "Advance Steel, so nothing was read. Ask the user to delete them (select and Delete) or erase them with " +
+                    "advsteel_dimension_sheet erase=[...], then read again.");
+            if (chosen.Any(d => !Sane(d)))
+                throw new McpException("The detail box looks invalid (detail being updated?). Ask the user to finish 'Update details', then read again.");
 
             var views = new JsonArray();
             foreach (DetailInfo d in chosen) views.Add(Geometry(tr, d, box, vertices, maxPoints));
@@ -157,6 +170,14 @@ namespace Pasb.Steel
             if (AcApp.DocumentManager.IsApplicationContext)
                 throw new McpException("dimension_sheet must run in command context (internal error).");
 
+            List<string> erased = p.Has("erase") ? EraseDimensions(As.Doc.Database, p.StrList("erase")) : new List<string>();
+            if (!p.Has("points"))
+            {
+                if (erased.Count == 0 && !p.Has("erase"))
+                    throw new McpException("Missing 'points': expected [[x, y], ...] (sheet coordinates), at least 2.");
+                return new JsonObject { ["ok"] = true, ["erased"] = Json.Strings(erased), ["created"] = new JsonArray() };
+            }
+
             List<AcGe.Point3d> points = p.Points("points").Select(v => new AcGe.Point3d(v.x, v.y, 0)).ToList();
             if (points.Count < 2) throw new McpException("'points' needs at least 2 points [[x, y], ...] (sheet coordinates).");
             var position = ToAc(p.Point("position"));
@@ -211,6 +232,7 @@ namespace Pasb.Steel
                 ["points"] = points.Count,
                 ["direction"] = keyword switch { "_H" => "horizontal", "_V" => "vertical", _ => "from points" },
             };
+            if (erased.Count > 0) result["erased"] = Json.Strings(erased);
             List<string> warnings = messages.Where(m => m.StartsWith("Erro", StringComparison.OrdinalIgnoreCase)
                                                      || m.StartsWith("Error", StringComparison.OrdinalIgnoreCase)
                                                      || m.Contains("reconhecid", StringComparison.OrdinalIgnoreCase)
@@ -287,6 +309,50 @@ namespace Pasb.Steel
                 list.Add(new DetailInfo(id, id.Handle.ToString(), x.MinPoint, x.MaxPoint));
             }
             return list;
+        }
+
+        /// <summary>Cotas do Advance Steel sem geometria válida (perderam os pontos).</summary>
+        private static List<string> BrokenDimensions(AcDb.Transaction tr, AcDb.BlockTableRecord sheet)
+        {
+            var broken = new List<string>();
+            foreach (AcDb.ObjectId id in sheet)
+            {
+                if (id.ObjectClass.DxfName != DimensionClass || id.IsErased) continue;
+                bool ok;
+                try
+                {
+                    AcDb.Extents3d x = ((AcDb.Entity)tr.GetObject(id, AcDb.OpenMode.ForRead)).GeometricExtents;
+                    ok = Finite(x.MinPoint) && Finite(x.MaxPoint) && x.MaxPoint.X >= x.MinPoint.X && x.MaxPoint.Y >= x.MinPoint.Y;
+                }
+                catch (Exception) { ok = false; }
+                if (!ok) broken.Add(id.Handle.ToString());
+            }
+            return broken;
+        }
+
+        private static bool Finite(AcGe.Point3d p) => double.IsFinite(p.X) && double.IsFinite(p.Y) && double.IsFinite(p.Z);
+
+        private static bool Sane(DetailInfo d) =>
+            Finite(d.Min) && Finite(d.Max) && d.Max.X > d.Min.X && d.Max.Y > d.Min.Y && d.Max.X - d.Min.X < 1e6 && d.Max.Y - d.Min.Y < 1e6;
+
+        /// <summary>Apaga cotas do Advance Steel (só ASTXDIMLINE) pelos handles.</summary>
+        private static List<string> EraseDimensions(AcDb.Database db, List<string> handles)
+        {
+            var erased = new List<string>();
+            using AcDb.Transaction tr = db.TransactionManager.StartTransaction();
+            foreach (string h in handles)
+            {
+                AcDb.ObjectId id;
+                try { id = db.GetObjectId(false, new AcDb.Handle(Convert.ToInt64(h, 16)), 0); }
+                catch (Exception) { throw new McpException($"erase: handle '{h}' not found."); }
+                if (id.IsNull || id.IsErased) continue;
+                if (id.ObjectClass.DxfName != DimensionClass)
+                    throw new McpException($"erase: '{h}' is a {id.ObjectClass.DxfName}, not an Advance Steel dimension (ASTXDIMLINE); nothing was erased.");
+                tr.GetObject(id, AcDb.OpenMode.ForWrite).Erase();
+                erased.Add(id.Handle.ToString());
+            }
+            tr.Commit();
+            return erased;
         }
 
         private static HashSet<string> DimensionHandles(AcDb.Database db)

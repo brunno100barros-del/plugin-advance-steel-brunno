@@ -834,8 +834,8 @@ internal static class Program
             True(ToolCatalog.Find("advsteel_run_numbering")!.TimeoutSeconds == 1800, "numeração com 30 min");
             True(ToolCatalog.Find("advsteel_read_sheet_view")!.ReadOnly && !ToolCatalog.Find("advsteel_dimension_sheet")!.ReadOnly, "folha: leitura x cota");
             True(ToolCatalog.SteelMethod("pasb_dimension_sheet") == "dimension_sheet", "apelido da cota");
-            var dimRequired = ToolCatalog.Find("advsteel_dimension_sheet")!.InputSchema["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
-            True(dimRequired.SequenceEqual(new[] { "points", "position" }), "cota exige pontos e posição");
+            var dimProps = ToolCatalog.Find("advsteel_dimension_sheet")!.InputSchema["properties"]!.AsObject();
+            True(dimProps.ContainsKey("points") && dimProps.ContainsKey("position") && dimProps.ContainsKey("erase"), "cota: pontos, posição e erase");
             // Apelidos pasb_* da 0.16.0 local: mesmos nomes de antes, mesmo motor das advsteel_*.
             string[] aliases =
             {

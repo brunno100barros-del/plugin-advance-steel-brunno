@@ -1,4 +1,4 @@
-# Conector IA (versão 0.18.0)
+# Conector IA (versão 0.18.1)
 
 Com o Conector IA, um assistente de IA (Claude Code) **lê o modelo do Advance Steel, exporta IFC e modela pelo próprio PASB**. Desde a 0.16.0 as ferramentas de modelagem do AdvancedSteelMCP (`advsteel_*`) estão **embutidas** no PASB (`Contents\Pasb.Steel.dll`, código MIT, ver THIRD-PARTY-NOTICES.md): basta o servidor `pasb`; o `advance-steel-mcp` separado (Python) não é mais necessário.
 
@@ -53,6 +53,7 @@ Mesmos nomes, parâmetros e respostas do AdvancedSteelMCP, então skills e promp
 
 - **Desde a 0.16.2** cada uma também existe com o nome `pasb_*` (`pasb_create_beam`, `pasb_set_properties`, `pasb_delete_objects`...), os nomes usados por uma versão 0.16.0 paralela. O apelido usa o mesmo motor e o mesmo schema; `pasb_overview` = `advsteel_status`. Não há apelido para `status` (o `pasb_status` é a ferramenta de leitura do PASB) nem para `reload_plugin`.
 - **Cotas na folha (desde 0.18.0):** com a prancha (aba de layout do .dwg de detalhe) aberta, `advsteel_read_sheet_view` lista os detalhes (`ASTXDETAIL`) e devolve, em coordenadas da folha, os eixos das peças (`axes_horizontal` [y, x0, x1], `axes_vertical` [x, y0, y1]), os furos e, com `include_vertices` + `box`, os vértices exatos. `advsteel_dimension_sheet` roda o comando "Linear" da faixa Legendas e cotas (`_AstM16CommDetAddUCSLinearDim`) por `Editor.Command`, sem mouse: o ponto `pick` (padrão: o primeiro ponto) escolhe a vista, 2 pontos fazem uma cota e mais pontos uma cadeia. Os pontos precisam ser vértices ou pontas de eixo **exatos** (ponto no meio de uma linha não é aceito). Devolve os handles criados (lista vazia = nada criado) e os avisos do Advance Steel, por exemplo "Nem todos os pontos foram reconhecidos". Não há API .NET pública para criar a `ASTXDIMLINE`, por isso o comando.
+- **Cotas quebradas (0.18.1):** cota do Advance Steel que perdeu todos os pontos (por exemplo depois de "Atualizar detalhes") fica sem geometria, e explodir o detalhe com ela na folha derrubou o Advance Steel (erro fatal na 0.18.0). Agora `advsteel_read_sheet_view` confere as cotas antes e, se houver alguma quebrada, não lê nada e devolve os handles; `advsteel_dimension_sheet erase=[...]` apaga só cotas (`ASTXDIMLINE`).
 - O plugin carrega o `Pasb.Steel.dll` dos bytes, num contexto próprio, no primeiro uso. O Roslyn do `run_csharp` vem da pasta do AutoCAD e não conflita com o do Advance Steel. `advsteel_reload_plugin` recarrega a DLL sem reiniciar.
 - As de criação/alteração rodam no contexto de comando, numa transação: **um passo de desfazer** por chamada, e um erro desfaz a chamada inteira.
 - Se houver um comando do usuário em andamento, a ferramenta recusa ("ocupado com o comando ...") em vez de esperar.

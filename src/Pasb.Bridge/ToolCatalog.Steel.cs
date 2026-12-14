@@ -286,7 +286,7 @@ public static partial class ToolCatalog
             "(get them from advsteel_read_sheet_view); 'pick' (default: first point) must lie on a line of the view. " +
             "Good practice: chains between part axes, overall dimension further out, dimension lines outside the parts. " +
             "Returns the created handles (empty = nothing created) and Advance Steel's warnings, e.g. points not " +
-            "recognized (they may disappear when the details are updated).",
+            "recognized (they may disappear when the details are updated). points and position are required unless only erasing.",
             S(new JsonObject
             {
                 ["points"] = Points("Points to dimension [[x, y], ...] (sheet coordinates), at least 2"),
@@ -294,7 +294,9 @@ public static partial class ToolCatalog
                 ["direction"] = Enum("auto = vertical when the points spread more in y than in x", "auto", "auto", "horizontal", "vertical"),
                 ["pick"] = Point("Point on a line of the view that selects it (default: the first point)"),
                 ["pick_zoom"] = Num("Size of the temporary zoom around 'pick', sheet units (default 6)"),
-            }, "points", "position"), timeout: 120),
+                ["erase"] = StrArr("Handles of Advance Steel dimensions (ASTXDIMLINE only) to delete first, e.g. the broken_dimensions " +
+                    "reported by advsteel_read_sheet_view. With erase and no points, only deletes."),
+            }), timeout: 120),
 
         // ------------------------------------------------------------------ catálogo
         R("search_profiles", "Procurar perfis",
