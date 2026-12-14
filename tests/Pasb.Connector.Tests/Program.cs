@@ -822,7 +822,7 @@ internal static class Program
                 "status", "list_objects", "get_objects", "get_selection", "model_summary", "bill_of_materials",
                 "create_beam", "create_plate", "create_bolts", "create_anchors", "create_weld",
                 "set_properties", "transform_objects", "copy_objects", "delete_objects", "add_beam_feature", "run_numbering",
-                "select_objects", "set_view", "capture_view", "send_command",
+                "select_objects", "set_view", "capture_view", "send_command", "read_sheet_view", "dimension_sheet",
                 "search_profiles", "list_databases", "db_query", "run_csharp", "api_help", "reload_plugin",
             };
             var steel = ToolCatalog.All.Where(t => t.Name.StartsWith(ToolCatalog.SteelPrefix)).Select(t => t.Name.Substring(ToolCatalog.SteelPrefix.Length)).ToArray();
@@ -832,6 +832,10 @@ internal static class Program
             True(ToolCatalog.Find("advsteel_delete_objects")!.Destructive && ToolCatalog.Find("advsteel_run_csharp")!.Destructive, "destrutivas marcadas");
             True(ToolCatalog.Find("advsteel_list_objects")!.ReadOnly && !ToolCatalog.Find("advsteel_create_beam")!.ReadOnly, "leitura x escrita");
             True(ToolCatalog.Find("advsteel_run_numbering")!.TimeoutSeconds == 1800, "numeração com 30 min");
+            True(ToolCatalog.Find("advsteel_read_sheet_view")!.ReadOnly && !ToolCatalog.Find("advsteel_dimension_sheet")!.ReadOnly, "folha: leitura x cota");
+            True(ToolCatalog.SteelMethod("pasb_dimension_sheet") == "dimension_sheet", "apelido da cota");
+            var dimRequired = ToolCatalog.Find("advsteel_dimension_sheet")!.InputSchema["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+            True(dimRequired.SequenceEqual(new[] { "points", "position" }), "cota exige pontos e posição");
             // Apelidos pasb_* da 0.16.0 local: mesmos nomes de antes, mesmo motor das advsteel_*.
             string[] aliases =
             {
@@ -839,6 +843,7 @@ internal static class Program
                 "pasb_create_beam", "pasb_create_plate", "pasb_create_bolts", "pasb_create_anchors", "pasb_create_weld",
                 "pasb_set_properties", "pasb_transform_objects", "pasb_copy_objects", "pasb_delete_objects", "pasb_add_beam_feature",
                 "pasb_run_numbering", "pasb_select_objects", "pasb_set_view", "pasb_capture_view", "pasb_send_command",
+                "pasb_read_sheet_view", "pasb_dimension_sheet",
                 "pasb_search_profiles", "pasb_list_databases", "pasb_db_query", "pasb_run_csharp", "pasb_api_help",
             };
             True(aliases.All(a => ToolCatalog.Find(a) != null && ToolCatalog.IsSteel(a)), "apelidos pasb_* publicados e roteados");

@@ -165,7 +165,7 @@ namespace Pasb.Steel
         }
 
         /// <summary>Fits a WCS box into the current view (all 8 corners projected to display coordinates).</summary>
-        private static void ZoomWindow(AcEd.Editor ed, AcGe.Point3d min, AcGe.Point3d max, double margin = 1.15)
+        internal static void ZoomWindow(AcEd.Editor ed, AcGe.Point3d min, AcGe.Point3d max, double margin = 1.15)
         {
             using AcDb.ViewTableRecord view = ed.GetCurrentView();
             AcGe.Matrix3d worldToEye =

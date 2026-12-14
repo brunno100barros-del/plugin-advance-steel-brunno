@@ -49,6 +49,9 @@ namespace Pasb.Steel
             Add("set_view", "application", Access.Read, ViewHandlers.SetView);
             Add("capture_view", "application", Access.None, ViewHandlers.CaptureView);
             Add("send_command", "application", Access.None, ViewHandlers.SendCommand);
+            // detail sheets (the drawing .dwg): read the views, add native Advance Steel dimensions
+            Add("read_sheet_view", "application", Access.Read, SheetHandlers.ReadSheetView);
+            Add("dimension_sheet", "command", Access.None, SheetHandlers.DimensionSheet);
             // Advance Steel databases (profiles, materials, bolts...)
             Add("list_databases", "none", Access.None, DatabaseHandlers.ListDatabases);
             Add("db_query", "none", Access.None, DatabaseHandlers.Query);

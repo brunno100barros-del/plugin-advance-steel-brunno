@@ -261,6 +261,41 @@ public static partial class ToolCatalog
             "Useful for UNDO, QSAVE, REGEN or Advance Steel commands without a dedicated tool. Avoid commands that open dialogs.",
             S(new JsonObject { ["command"] = Str("Command line input, e.g. \"_.ZOOM _E\", \"_.UNDO 1\", \"_.QSAVE\". Use underscore-prefixed English names.") }, "command")),
 
+        // ------------------------------------------------------------------ folha de detalhe (prancha)
+        R("read_sheet_view", "Ler vista da folha",
+            "Read the detail views of the open DETAIL SHEET (the layout tab of a drawing created by Advance Steel), " +
+            "without changing it. Lists the details (ASTXDETAIL handle and box in sheet coordinates); for one detail " +
+            "(parameter detail, or the only one on the sheet) returns the part axes (axes_horizontal [y, x0, x1], " +
+            "axes_vertical [x, y0, y1]), holes [x, y, r], texts and, with include_vertices, the exact outline vertices. " +
+            "Use before advsteel_dimension_sheet: dimension points must be exact vertices or axis ends from here.",
+            S(new JsonObject
+            {
+                ["detail"] = Str("Handle of the detail (ASTXDETAIL) to read; omit to list the details"),
+                ["box"] = new JsonObject
+                {
+                    ["type"] = "array", ["items"] = new JsonObject { ["type"] = "number" }, ["minItems"] = 4, ["maxItems"] = 4,
+                    ["description"] = "Only geometry inside [xmin, ymin, xmax, ymax] (sheet coordinates)",
+                },
+                ["include_vertices"] = Bool("Also return the part outline vertices (use with box on big views)", false),
+                ["max_points"] = Int(null, 1, 20000, 2000),
+            })),
+        W("dimension_sheet", "Cotar vista da folha",
+            "Add a NATIVE Advance Steel dimension (ASTXDIMLINE, follows the parts on detail update) to a view of the open " +
+            "detail sheet, with Advance Steel's own 'Linear' dimension command, no mouse needed. 2 points = one dimension, " +
+            "more points = a chain. Points are sheet coordinates and must be EXACT vertices or axis ends of the view " +
+            "(get them from advsteel_read_sheet_view); 'pick' (default: first point) must lie on a line of the view. " +
+            "Good practice: chains between part axes, overall dimension further out, dimension lines outside the parts. " +
+            "Returns the created handles (empty = nothing created) and Advance Steel's warnings, e.g. points not " +
+            "recognized (they may disappear when the details are updated).",
+            S(new JsonObject
+            {
+                ["points"] = Points("Points to dimension [[x, y], ...] (sheet coordinates), at least 2"),
+                ["position"] = Point("A point [x, y] the dimension line passes through"),
+                ["direction"] = Enum("auto = vertical when the points spread more in y than in x", "auto", "auto", "horizontal", "vertical"),
+                ["pick"] = Point("Point on a line of the view that selects it (default: the first point)"),
+                ["pick_zoom"] = Num("Size of the temporary zoom around 'pick', sheet units (default 6)"),
+            }, "points", "position"), timeout: 120),
+
         // ------------------------------------------------------------------ catálogo
         R("search_profiles", "Procurar perfis",
             "Search the Advance Steel profile catalogue. Returns section type, section name and the full profile string to " +
