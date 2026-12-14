@@ -284,8 +284,9 @@ public static partial class ToolCatalog
                 ["points"] = Points("Points to dimension [[x, y], ...] (sheet coordinates), at least 2"),
                 ["position"] = Point("A point [x, y] the dimension line passes through"),
                 ["direction"] = Enum("auto = vertical when the points spread more in y than in x", "auto", "auto", "horizontal", "vertical"),
-                ["pick"] = Point("Point on a line of the view that selects it (default: the first point)"),
-                ["pick_zoom"] = Num("Size of the temporary zoom around 'pick', sheet units (default 6)"),
+                ["pick"] = Point("Point on a part OUTLINE line of the view that selects it, away from crossings and axes (default: the first point). " +
+                    "The tool zooms in on it for the click, then zooms out so every point is visible (points off screen are dropped by Advance Steel on update)"),
+                ["pick_zoom"] = Num("Size of the temporary zoom around 'pick' for the click, sheet units (default 6)"),
                 ["erase"] = StrArr("Handles of Advance Steel dimensions (ASTXDIMLINE only) to delete first, e.g. the broken_dimensions " +
                     "reported by advsteel_read_sheet_view. With erase and no points, only deletes."),
             }), timeout: 120),

@@ -121,7 +121,19 @@ namespace Pasb.Steel
 
             AcGe.Matrix3d toUcs = ed.CurrentUserCoordinateSystem.Inverse();
             object U(AcGe.Point3d pt) => pt.TransformBy(toUcs);
-            var args = new List<object> { DimensionCommand, U(pick), U(points[0]), U(points[1]) };
+            // O Advance Steel só reconhece os pontos que estão visíveis na tela durante o comando: os outros são aceitos,
+            // mas somem no "Atualizar detalhes" (aviso "Nem todos os pontos foram reconhecidos"). Mas o clique que escolhe
+            // a vista precisa de zoom fechado, senão pega outra linha ("Seleção inválida"). Por isso: zoom fechado no pick,
+            // clique, e logo em seguida um ZOOM transparente que mostra todos os pontos e a linha de cota.
+            List<AcGe.Point3d> all = points.Append(position).ToList();
+            double minX = all.Min(q => q.X), maxX = all.Max(q => q.X), minY = all.Min(q => q.Y), maxY = all.Max(q => q.Y);
+            double margin = Math.Max(10, 0.1 * Math.Max(maxX - minX, maxY - minY));
+            var args = new List<object>
+            {
+                DimensionCommand, U(pick),
+                "'_.ZOOM", "_W", U(new AcGe.Point3d(minX - margin, minY - margin, 0)), U(new AcGe.Point3d(maxX + margin, maxY + margin, 0)),
+                U(points[0]), U(points[1]),
+            };
             if (keyword != null) args.Add(keyword);
             args.Add(U(position));
             args.AddRange(points.Skip(2).Select(U));
@@ -146,6 +158,33 @@ namespace Pasb.Steel
 
             List<string> created = DimensionHandles(db).Where(h => !before.Contains(h)).ToList();
             List<string> messages = CommandMessages();
+
+            // Clique que não escolheu a vista: o comando repete "Selecionar um modo da vista" e consome os pontos seguintes
+            // como novas tentativas, então a cota que sair fica com os pontos trocados. Nesse caso ela é apagada.
+            int selectPrompts = messages.TakeWhile(m => !m.Contains("primeiro ponto", StringComparison.OrdinalIgnoreCase)
+                                                     && !m.Contains("first point", StringComparison.OrdinalIgnoreCase))
+                                        .Count(m => m.Contains("modo da vista", StringComparison.OrdinalIgnoreCase)
+                                                 || m.Contains("view mode", StringComparison.OrdinalIgnoreCase));
+            // Um clique que falha nem sempre repete o pedido: o comando pode usar o 1º ponto como clique e tudo anda uma
+            // posição (aí aparecem "Ponto inválido", "Seleção inválida" ou "Ponto ou opção necessário" na linha de comando).
+            bool inputRejected = messages.Any(m => m.Contains("inválid", StringComparison.OrdinalIgnoreCase)
+                                                || m.Contains("invalid", StringComparison.OrdinalIgnoreCase)
+                                                || m.Contains("necessário", StringComparison.OrdinalIgnoreCase)
+                                                || m.Contains("required", StringComparison.OrdinalIgnoreCase));
+            if (selectPrompts > 1 || inputRejected)
+            {
+                if (created.Count > 0) EraseDimensions(db, created);
+                return new JsonObject
+                {
+                    ["ok"] = false,
+                    ["created"] = new JsonArray(),
+                    ["erased"] = Json.Strings(erased),
+                    ["hint"] = "The 'pick' click did not select the view on the first try, so Advance Steel took the next points as new " +
+                               "selection attempts; anything it created was erased. Pass a 'pick' on a part OUTLINE line away from " +
+                               "crossings and axes (e.g. the edge of a chord), then try again.",
+                    ["command_lines"] = Json.Strings(messages),
+                };
+            }
             var result = new JsonObject
             {
                 ["created"] = Json.Strings(created),
@@ -161,8 +200,10 @@ namespace Pasb.Steel
             if (created.Count == 0)
             {
                 result["ok"] = false;
-                result["hint"] = "No dimension was created. 'pick' must lie on a line of the detail view and every point must be an exact " +
-                                 "vertex or axis end of the view (read them with read_sheet_view; a point in the middle of a line is not accepted).";
+                result["hint"] = "No dimension was created. 'pick' must lie on a line of a part of the detail view (not where several " +
+                                 "lines meet; '*Seleção inválida*' = the click did not select the view) and every point must be an exact " +
+                                 "vertex or axis end of the view (a point in the middle of a line or a bounding-box corner of a channel " +
+                                 "is not accepted).";
                 result["command_lines"] = Json.Strings(messages);
             }
             else result["ok"] = true;
