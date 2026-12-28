@@ -1,100 +1,71 @@
-# IFC vinculado (proposta, 23/11/2026)
+# IFC vinculado (0.20.0)
 
-> **Status:** só estudo de viabilidade. Nada foi implementado.
-
-## A ideia
-
-Um botão **PASB > Vincular IFC** que liga um IFC (ex.: o da arquitetura) ao desenho do Advance Steel. Quando o arquivo IFC mudar, o modelo 3D no desenho é atualizado, **sempre no mesmo lugar**: um ponto em comum, escolhido uma vez, mantém a posição entre as atualizações.
-
-## Conclusão: é viável
-
-Quase tudo já existe na importação atual (`PASB_IMPORTAR_IFC`):
-- leitor xBIM fora do AutoCAD;
-- malhas, sólidos e blocos;
-- layers e cores por nível;
-- XData com o GlobalId de cada peça.
-
-O que falta é guardar o vínculo, detectar a mudança no arquivo, refazer o desenho sem mexer no resto e fixar a posição.
-
-## Abordagem recomendada: IFC → DWG auxiliar → Xref
+O botão **PASB > IFC > IFCs vinculados** (comando `PASB_VINCULAR_IFC`) liga um ou mais arquivos IFC ao desenho, no molde do **Gerenciar vínculos** do Revit. Cada IFC vira um DWG 3D, inserido como referência (Xref) na origem **0,0,0**. Quando um IFC muda, o PASB avisa e atualiza com um clique, sempre no mesmo lugar.
 
 ```
-arquitetura.ifc ──(Pasb.IfcImport.exe)──► arquitetura.ifc.pasb.dwg ──(Xref)──► desenho do Advance Steel
-                                           (coordenadas do IFC)          (inserido no ponto em comum)
+arquitetura.ifc ──(Pasb.IfcImport.exe)──► <desenho>_IFC\arquitetura.ifc.dwg ──(Xref em 0,0,0)──► desenho do Advance Steel
 ```
 
-1. **Vincular:** o usuário escolhe o IFC e as opções da janela de importação (níveis, tipos, cores, Mesh ou Solid3d). O plugin gera um **DWG auxiliar** ao lado do IFC, num banco de dados separado (`new Database()` e `SaveAs`, sem abrir na tela), e anexa esse DWG como **Xref**.
-2. **Ponto em comum:** o usuário diz onde fica, no desenho, um ponto conhecido do IFC. O plugin guarda isso como a posição e a rotação da referência Xref.
-3. **Atualizar:** quando o IFC muda, o plugin gera o DWG auxiliar de novo e manda o AutoCAD recarregar a Xref. A referência continua no mesmo lugar, então nada se perde.
+## Uso
 
-Vantagens sobre desenhar dentro do próprio DWG:
-- **DWG do Advance Steel leve:** a geometria da arquitetura fica no arquivo auxiliar, não no desenho.
-- **Comportamento nativo:** recarregar, descarregar, recortar (XCLIP), congelar layers da Xref e o aviso de "referência modificada" do próprio AutoCAD.
-- **Sem risco ao modelo de aço:** a atualização não mexe em nenhuma peça do Advance Steel nem em objetos do usuário.
-- **Ctrl+Z:** o vínculo e as atualizações são operações separadas e simples.
+1. Salve o desenho. O DWG convertido fica numa pasta `<desenho>_IFC`, ao lado dele.
+2. **IFCs vinculados > Adicionar IFCs...** e escolha um ou mais arquivos (Ctrl ou Shift).
+3. Quando um IFC for alterado, aparece um aviso no canto da tela: **Atualizar agora**, **Ver vínculos** ou **Depois**. O botão da faixa fica marcado com a quantidade de IFCs a atualizar.
 
-Alternativa mais simples, sem Xref: um **bloco** `PASB_IFC_<nome>` dentro do desenho, inserido uma vez no ponto em comum. Atualizar = redefinir o conteúdo do bloco; a inserção (posição) não muda. Funciona, mas o DWG cresce com a arquitetura inteira.
-
-## O ponto em comum (o mais importante)
-
-### Problema encontrado no leitor atual
-
-Hoje o `Pasb.IfcImport` chama `Xbim3DModelContext.CreateContext(..., true)`. Esse `true` liga o **ajuste de coordenadas da xBIM**: o modelo é deslocado para perto da origem, por um valor calculado a partir do conteúdo do arquivo. No IFC do SESI, o site está a 493 km e a importação saiu entre 0 e 144 m.
-
-Para o vínculo, isso é um risco: se a arquitetura mudar o modelo (ex.: acrescentar um bloco), o deslocamento calculado pode mudar e **tudo chega deslocado** na atualização. Isso também contradiz o docs/IFC-IMPORT.md, que diz "coordenadas do IFC, sem deslocamento".
-
-**Correção necessária:** usar `CreateContext(..., false)`, para manter as coordenadas reais do IFC, ou registrar o deslocamento aplicado e desfazê-lo. A geometria grande (UTM) vai para o DWG auxiliar em coordenadas reais, e a Xref traz para perto da origem do desenho. Coordenadas na casa de centenas de km em double têm precisão de ~1e-10 m, sem problema.
-
-### Como fixar o ponto
-
-Opções na janela de vínculo, nesta ordem de preferência:
-1. **Coordenadas do IFC (georreferenciado):** usar o IfcSite / `IfcMapConversion` do IFC e o georreferenciamento já configurado na exportação (ponto base + coordenadas reais + ângulo). A arquitetura e o aço ficam no mesmo sistema da obra, sem clique.
-2. **Ponto do IFC ↔ ponto do desenho:** o usuário escolhe um ponto do IFC e clica onde ele fica no desenho. O ponto do IFC pode ser uma interseção de eixos (`IfcGrid`), um canto de pilar ou coordenadas digitadas. Opcionalmente, um segundo par de pontos dá a rotação.
-3. **Sem deslocamento:** origem do IFC = origem do desenho.
-
-O vínculo guarda, no dicionário do desenho:
-- o caminho do IFC (absoluto e relativo ao DWG);
-- o hash e a data do arquivo;
-- as opções de importação;
-- a transformação, com ponto, rotação e escala de unidade.
-
-### Proteção contra a arquitetura mover a origem
-
-Se o arquiteto exportar o IFC com outra origem (no Revit, "coordenadas compartilhadas" × "ponto base do projeto"), a arquitetura inteira se desloca. Para pegar isso:
-- **Guardar referências:** no vínculo, guardar o IfcSite e o `IfcMapConversion` do IFC, e a posição de 2 ou 3 objetos estáveis (eixos, níveis, ou os pilares com o mesmo GlobalId).
-- **Comparar na atualização:** se esses objetos andaram mais que uma tolerância (ex.: 5 mm), **não atualizar sozinho**. Avisar: "A origem do IFC mudou X m. Manter a posição anterior (corrigir) ou aceitar a nova?".
-
-## Detectar a mudança do IFC
-
-| Momento | Como |
+| Botão | O que faz |
 |---|---|
-| Ao abrir o desenho | Compara data e hash do IFC com os guardados no vínculo |
-| Com o desenho aberto | `FileSystemWatcher` na pasta do IFC, mais uma conferência periódica no `Application.Idle` (unidades de rede como `X:` às vezes não avisam) |
-| Manual | Botão **Atualizar IFC vinculado** |
+| **Atualizar** / **Atualizar todos** | Converte de novo e recarrega a referência (comando direto, só os que mudaram: `PASB_ATUALIZAR_IFC`) |
+| **▼** ao lado do nome, clique duplo na linha ou **Níveis e tipos...** | Escolhe os níveis e tipos do IFC que aparecem no desenho |
+| **Trocar arquivo...** | Aponta o vínculo para outro IFC (ex.: R03 → R04), na mesma posição |
+| **Descarregar** / **Carregar** | Esconde ou mostra o IFC sem perder o vínculo |
+| **Desvincular** | Tira a referência do desenho; o IFC e o DWG convertido continuam no disco |
 
-**Recomendação:** "automático" = **avisar e atualizar com um clique** (balão "O IFC da arquitetura mudou. Atualizar agora?"), com opção de atualizar sem perguntar. Atualizar no meio de um comando ou de uma edição pode travar o AutoCAD. A atualização tem que esperar o programa ficar ocioso, e o IFC pode estar sendo gravado pela metade (esperar o arquivo estabilizar por alguns segundos).
+As opções (malhas ou sólidos, layers, cores, posição) valem para os próximos vínculos. Cada vínculo guarda as suas.
 
-## Desempenho
+## Níveis e tipos
 
-- Leitura e triangulação: ~25 s para o IFC de 38 MB do SESI (33.786 elementos), fora do AutoCAD.
-- **Mesh** é o modo recomendado para referência: rápido e leve. **Solid3d** com dezenas de milhares de peças leva minutos.
-- **Atualização incremental**, segunda fase: cada peça já guarda o GlobalId em XData. Comparar o hash da geometria e a posição por GlobalId e refazer só o que mudou, foi criado ou foi apagado. Isso deixa a atualização de segundos.
+Cada IFC tem a sua escolha, com as mesmas listas da janela Importar IFC. Uma peça aparece quando o **nível** e o **tipo** dela estão marcados. IFCs com algo oculto ficam marcados como **(parcial)** na lista.
 
-## Riscos e cuidados
+- As peças ocultas ficam invisíveis no DWG auxiliar. O IFC não é lido de novo e as layers não mudam.
+- A escolha fica gravada no desenho e continua valendo nas atualizações. Um nível ou tipo **novo** no IFC aparece.
+- Níveis com o mesmo nome são tratados como um só. Aplicar num IFC descarregado também o carrega.
+- Nos vínculos da 0.19, a lista vem do DWG auxiliar e a cota só aparece depois da próxima atualização.
 
-- **IFC na rede (`X:`) indisponível:** manter a última versão desenhada e avisar.
-- **Vários computadores:** guardar também o caminho relativo ao DWG, e fazer o DWG auxiliar seguir o IFC (mesma pasta).
-- **Mais de um IFC vinculado** (arquitetura, instalações...): o vínculo é uma lista, com um Xref por IFC.
-- **Layers da Xref** ficam com prefixo `nomedoarquivo|`, e o congelar/cor por layer do usuário é mantido (VISRETAIN).
-- **Desvincular:** remove a Xref e o vínculo. O DWG auxiliar pode ser apagado.
+## Posição
 
-## Etapas sugeridas
+- **Origem do IFC no 0,0,0 do desenho (padrão):** as coordenadas do IFC são usadas como estão. É o "origem para origem" do Revit.
+- **Local do IFC (IfcSite) no 0,0,0 do desenho:** para IFCs em coordenadas de obra (UTM). A posição do local é guardada no primeiro vínculo e **não é recalculada** nas atualizações. Os próximos IFCs do mesmo projeto usam a mesma posição, para continuarem encaixados.
+- **Georreferência da exportação IFC deste desenho:** para IFCs em coordenadas de obra. Usa ao contrário o ponto base, as coordenadas reais e o ângulo da última exportação IFC do PASB, e o IFC cai no lugar dele em relação ao seu modelo. Só aparece se a última exportação foi deste desenho (o arquivo de saída tem o mesmo nome).
+- Se o IFC estiver a mais de 16 km da origem, o PASB pergunta se deve usar a georreferência ou, sem ela, o local do IFC.
+- **Local ou georreferência?** O local põe a origem do projeto do Revit no 0,0,0 do desenho. A georreferência encaixa o IFC no ponto usado na exportação do PASB. Cada projetista pode exportar com um local diferente, até no mesmo projeto: misturar as duas opções pode desencontrar os arquivos.
+- A referência movida por engano aparece como **Fora do lugar** e volta para 0,0,0 na próxima atualização.
+- Se a maior parte das peças conhecidas (mesmo GlobalId) andou desde a versão anterior, o PASB atualiza e avisa quantos metros: sinal de que o IFC foi exportado com outra origem.
 
-1. Corrigir o ajuste de coordenadas do leitor (`CreateContext(..., false)` ou registrar o deslocamento), com teste.
-2. Gerar o DWG auxiliar a partir do pacote de malhas (mesmo desenho da importação, em banco separado).
-3. Comando **Vincular IFC**: janela de importação + ponto em comum + Xref.
-4. Detectar mudança (abrir desenho, `FileSystemWatcher`, ocioso) + **Atualizar IFC vinculado**.
-5. Proteção contra mudança de origem.
-6. Atualização incremental por GlobalId.
+A importação comum (`PASB_IMPORTAR_IFC`) usa o ajuste de coordenadas da xBIM, que traz o modelo para perto da origem conforme o conteúdo do arquivo. O vínculo não usa esse ajuste, porque ele poderia mudar de uma revisão para outra.
 
-Estimativa: etapas 1 a 4 formam uma primeira versão utilizável; 5 e 6 deixam robusto e rápido.
+## Como a mudança é percebida
+
+A cada 3 segundos, em segundo plano, o PASB confere o tamanho e a data dos IFCs do desenho ativo. Se algo mudou, espera a gravação terminar e compara o conteúdo (SHA-256): só a data diferente não gera aviso. A conferência também vale ao abrir o desenho. É uma consulta periódica, e não um `FileSystemWatcher`, porque unidades de rede nem sempre enviam os eventos.
+
+O aviso não cancela o comando em andamento: **Atualizar agora** espera o desenho ficar livre.
+
+## Detalhes
+
+- **DWG do projeto leve:** a geometria do IFC fica no DWG auxiliar. As peças do Advance Steel e os objetos do usuário não são alterados.
+- **Rede e outros computadores:** o vínculo guarda o caminho completo e o relativo ao desenho. Se o DWG auxiliar estiver aberto em outro computador, a atualização usa outro nome de arquivo.
+- **Desenho salvo em outra pasta:** o DWG auxiliar aparece como ausente, e **Atualizar** o gera na pasta nova.
+- **Erro num IFC** não impede os outros e mantém a versão anterior na tela.
+- **Queda do motor geométrico:** em arquivos grandes o OpenCascade pode cair no modo paralelo. O PASB repete a conversão sozinho com uma thread, mais lenta.
+- **Layers** aparecem como `IFC_<arquivo>|IFC_<nível>`, e o congelar/cor de cada uma pode ser mudado no desenho (VISRETAIN = 1).
+- Dados do vínculo: dicionário `PASB_IFC_LINKS` do desenho.
+
+## Limitações
+
+- A atualização refaz o IFC inteiro; ainda não há atualização só das peças que mudaram.
+- Todas as peças do IFC são convertidas, inclusive as ocultas.
+
+## Testes
+
+- `tests\Pasb.IfcImport.Tests`: coordenadas reais, local em UTM girado, mudança de origem, versão do arquivo e caminhos.
+- `tests\Pasb.Ui.Tests`: janela e textos do aviso.
+- `tests\Pasb.IfcLink.AcadTests\Run-AcadTests.ps1`: DWG auxiliar, Xref, atualização, níveis e tipos ocultos, queda do leitor, arquivo travado, referência movida, salvar e reabrir, no motor do AutoCAD 2027 (accoreconsole). Com `-IfcReal <arquivo>`, mede tempos e tamanhos de um IFC real.

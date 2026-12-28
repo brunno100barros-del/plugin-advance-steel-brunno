@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Teste do IFC vinculado no motor do AutoCAD 2027 (accoreconsole), sem abrir o Advance Steel e sem tocar no plugin instalado.
+    Compila os arquivos do núcleo do plugin que não dependem da interface. Rodar com Run-AcadTests.ps1.
+  -->
+  <Import Project="..\..\src\Directory.Build.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <NoWarn>$(NoWarn);CA1416;MSB3270;MSB3277</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\Pasb.Diagnostics.AdvanceSteel\IfcDrawer.cs" />
+    <Compile Include="..\..\src\Pasb.Diagnostics.AdvanceSteel\IfcEngine.cs" />
+    <Compile Include="..\..\src\Pasb.Diagnostics.AdvanceSteel\IfcLinkStore.cs" />
+    <ProjectReference Include="..\..\src\Pasb.Ui\Pasb.Ui.csproj" />
+    <Reference Include="accoremgd"><HintPath>$(AcadDir)\accoremgd.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="acdbmgd"><HintPath>$(AcadDir)\acdbmgd.dll</HintPath><Private>False</Private></Reference>
+  </ItemGroup>
+
+</Project>

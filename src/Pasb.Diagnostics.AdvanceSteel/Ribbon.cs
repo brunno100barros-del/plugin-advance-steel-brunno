@@ -19,6 +19,8 @@ internal static class PasbRibbon
     private const string TabId = "PASB_TAB";
     private static bool _hooked;
     private static RibbonButton? _connector;
+    private static RibbonButton? _links;
+    private static int _linksOutdated;
 
     /// <summary>Chamado pelo Initialize do plugin. Nunca lança: falha na aba não pode impedir o AutoCAD de abrir.</summary>
     public static void Initialize()
@@ -52,10 +54,14 @@ internal static class PasbRibbon
         if (ribbon == null || ribbon.FindTab(TabId) != null) return;
 
         var tab = new RibbonTab { Title = "PASB", Id = TabId };
+        _links = Large("IFCs\nvinculados", "PASB_VINCULAR_IFC", "VIN", false,
+            "Vincula um ou mais IFCs como referência 3D, na origem 0,0,0 do desenho, e avisa quando um deles precisa ser atualizado.");
+        ApplyLinkLook(_linksOutdated);
         tab.Panels.Add(Panel("IFC", Large("Exportar\nIFC", "PASB_EXPORTAR_IFC", "IFC", false,
             "Exporta o modelo para IFC4 georreferenciado, com todas as propriedades do Advance Steel."),
             Large("Importar\nIFC", "PASB_IMPORTAR_IFC", "IMP", false,
             "Importa qualquer IFC como sólidos (plotam) ou malhas (leves), com níveis, cores por nível, layers e blocos."),
+            _links,
             Large("Classe\nIFC", "PASB_CLASSE_IFC", "CLS", false,
             "Define a classe IFC das peças selecionadas (ex.: perfis de laje → IfcSlab FLOOR). A janela abre com a classe atual; VAR = valores diferentes. Vale na exportação IFC."),
             Large("Peças com\nclasse IFC", "PASB_CLASSE_IFC_LISTA", "LST", false,
@@ -95,6 +101,23 @@ internal static class PasbRibbon
     public static void SetConnectorState(bool on)
     {
         try { ApplyConnectorLook(on); } catch (Exception ex) { StartupLog.Write("Botão Conector IA falhou: " + ex); }
+    }
+
+    /// <summary>Marca o botão "IFCs vinculados" com o número de arquivos a atualizar. Nunca lança.</summary>
+    public static void SetLinkState(int outdated)
+    {
+        if (outdated == _linksOutdated) return;
+        _linksOutdated = outdated;
+        try { ApplyLinkLook(outdated); } catch (Exception ex) { StartupLog.Write("Botão IFCs vinculados falhou: " + ex); }
+    }
+
+    private static void ApplyLinkLook(int outdated)
+    {
+        if (_links == null) return;
+        System.Drawing.Color? dot = outdated > 0 ? Pasb.Ui.Brand.P1 : null;
+        _links.Text = outdated > 0 ? $"IFCs vinculados\n({outdated} a atualizar)" : "IFCs\nvinculados";
+        _links.LargeImage = Icon("VIN", false, 32, dot);
+        _links.Image = Icon("VIN", false, 16, dot);
     }
 
     private static void ApplyConnectorLook(bool on)

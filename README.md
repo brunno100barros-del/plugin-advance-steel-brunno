@@ -23,8 +23,8 @@ Plugin independente para **Autodesk Advance Steel 2027** que extrai o modelo via
 
 ## ⬇️ Instalar
 
-- **Baixar o instalador (um arquivo só, recomendado):** [PASB-Instalador-0.18.3.exe](https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-Instalador-0.18.3.exe): baixe e dê dois cliques.
-- **Ou o pacote .zip:** [PASB-0.18.3.zip](https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-0.18.3.zip) (ou a pasta [`release/`](release/), sempre com a versão mais recente)
+- **Baixar o instalador (um arquivo só, recomendado):** [PASB-Instalador-0.20.0.exe](https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-Instalador-0.20.0.exe): baixe e dê dois cliques.
+- **Ou o pacote .zip:** [PASB-0.20.0.zip](https://github.com/brunno100barros-del/plugin-advance-steel-brunno/raw/main/release/PASB-0.20.0.zip) (ou a pasta [`release/`](release/), sempre com a versão mais recente)
 - **Guia de instalação:** [INSTALACAO.md](INSTALACAO.md)
 
 Não precisa compilar. Feche o Advance Steel antes. Com o **.exe**, é só executar. Com o **.zip**, extraia o zip inteiro e dê dois cliques em `Instalar-PASB.cmd`.
@@ -76,6 +76,7 @@ Exportar um modelo de estrutura metálica para IFC costuma significar escolher e
 | 🧩 | **Macros** | Contraventamento em X com barra redonda e esticador, tudo editável e regerável ([docs/BRACING.md](docs/BRACING.md)) |
 | 🔢 | **Numeração itemizada** | Peças iguais recebem a mesma marca (vigas por perfil, chapas por espessura, parafusos por Ø × comprimento), com prévia e filtros ([docs/NUMBERING.md](docs/NUMBERING.md)) |
 | 📥 | **Importação de IFC** | Qualquer IFC como sólidos ou malhas, separado por nível com cor por nível ([docs/IFC-IMPORT.md](docs/IFC-IMPORT.md)) |
+| 🔗 | **IFC vinculado** | Vários IFCs como referência 3D em 0,0,0, com aviso quando um deles muda, atualização com um clique e escolha dos níveis e tipos que aparecem ([docs/IFC-LINK.md](docs/IFC-LINK.md)) |
 | 📦 | **Exportador IFC4 próprio** | Não depende do exportador nativo; cada exportação gera um relatório de cobertura e limitações |
 
 ## 🧭 Arquitetura
@@ -134,6 +135,7 @@ Lista completa de tarefas e critérios de saída em [docs/ROADMAP.md](docs/ROADM
 | [docs/BRACING.md](docs/BRACING.md) | Macro de contraventamento em X: montagem, parâmetros, edição |
 | [docs/NUMBERING.md](docs/NUMBERING.md) | Numeração itemizada: regras, campos, filtros, segurança |
 | [docs/IFC-IMPORT.md](docs/IFC-IMPORT.md) | Importação de IFC: níveis, cores, layers, blocos, xBIM |
+| [docs/IFC-LINK.md](docs/IFC-LINK.md) | IFC vinculado: vários arquivos, posição 0,0,0, aviso de mudança e atualização |
 | [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | Licenças de terceiros (xBIM, OpenCascade) |
 | [INSTALACAO.md](INSTALACAO.md) | Como instalar o plugin em qualquer computador (pacote pronto) |
 | [docs/EXPORT-PERFORMANCE.md](docs/EXPORT-PERFORMANCE.md) | Desempenho da exportação IFC: perfis de leitura e medição de tempo |

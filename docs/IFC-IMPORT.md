@@ -44,7 +44,7 @@ Para cada elemento, o leitor sobe pela hierarquia do IFC até achar um `IfcBuild
 ## Unidades e posição
 
 - O IFC é convertido para metros pelas unidades declaradas no próprio IFC, e depois para as unidades do desenho (`INSUNITS`).
-- A geometria é colocada nas **coordenadas do IFC**, sem deslocamento. Num IFC com coordenadas UTM, os objetos ficam longe da origem do desenho.
+- A xBIM **aproxima o modelo da origem** quando o IFC tem um deslocamento comum a todas as peças (ex.: local em UTM). Para manter as coordenadas do IFC e a mesma posição entre revisões, use o [IFC vinculado](IFC-LINK.md).
 
 ## Correção na 0.14.0: "o desenho não aparece"
 
@@ -91,3 +91,9 @@ xBIM (CDDL-1.0) e OpenCascade (LGPL-2.1 com exceção OCCT), sem modificação, 
 - os filtros por nível e por tipo;
 - o formato binário;
 - o IFC `fixtures\recorte_quebrado.ifc` (duas paredes com recorte quebrado: arco errado é reparado, contorno aberto entra sem recorte) importa sem interromper.
+
+## Correção na 0.20.0: IFC4X3 e queda do leitor
+
+Uma arquitetura (Revit 2026, **IFC4X3**, 530 MB) era recusada com "Processing halted due to model error": as correções da 0.14.3 ignoravam esse esquema. Agora valem para IFC2X3, IFC4 e IFC4X3, e também para folgas menores que 1 mm em trechos de até 10 mm.
+
+No mesmo arquivo, o motor geométrico caiu às vezes no modo paralelo (`0xC0000005`, `0xC0000374`) e nunca com uma thread. Quando o leitor cai, o PASB repete a conversão sozinho com uma thread: 109 s em vez de 50 s nesse arquivo.

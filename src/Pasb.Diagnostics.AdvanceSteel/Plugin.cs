@@ -30,11 +30,13 @@ public sealed class Plugin : IExtensionApplication
         StartupLog.Write("Primeiro ocioso: criando a aba PASB");
         PasbRibbon.Initialize();
         BracingCommand.RegisterContextMenu();
+        IfcLinkMonitor.Start();
         StartupLog.Write("Aba PASB: concluído");
     }
 
     public void Terminate()
     {
+        try { IfcLinkMonitor.Stop(); } catch (System.Exception) { }
         // Só fecha a ponte do Conector IA se estiver ligada (apaga o arquivo de descoberta). Nada de interface aqui.
         try { if (AiConnector.IsRunning) AiConnector.StopBridgeOnly(); } catch (System.Exception) { }
     }

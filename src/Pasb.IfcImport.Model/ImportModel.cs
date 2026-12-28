@@ -64,6 +64,13 @@ public sealed class ConvertRequest
     public List<string> Storeys { get; set; } = new();
     public bool IncludeOpenings { get; set; }
     public bool IncludeSpaces { get; set; }
+    /// <summary>
+    /// true = coordenadas reais do IFC, com a origem 0,0,0 do arquivo (IFC vinculado). false = a xBIM pode aproximar o modelo da
+    /// origem; esse ajuste depende do arquivo e pode mudar de uma revisão para outra.
+    /// </summary>
+    public bool WorldCoordinates { get; set; }
+    /// <summary>Gera a geometria com uma thread só: mais lento, usado quando o motor geométrico cai no modo paralelo.</summary>
+    public bool SingleThread { get; set; }
 }
 
 // ======================================================================== pacote de malhas (binário)
@@ -104,9 +111,13 @@ public sealed class MeshPackage
     public List<MeshGeometry> Geometries { get; } = new();
     public List<MeshInstance> Instances { get; } = new();
     public List<string> Warnings { get; } = new();
+    /// <summary>Todos os níveis do IFC, em ordem de cota (aqui a cota já está em metros).</summary>
+    public List<ScanStorey> Storeys { get; } = new();
+    /// <summary>Posição do IfcSite nas coordenadas do IFC (4×4 em metros, translação na última linha); nula se não houver.</summary>
+    public double[]? SiteTransform { get; set; }
 
     private const string Magic = "PASBMESH";
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
 
     public void Write(Stream s)
     {
@@ -131,6 +142,10 @@ public sealed class MeshPackage
         }
         w.Write(Warnings.Count);
         foreach (string x in Warnings) w.Write(x);
+        w.Write(Storeys.Count);
+        foreach (ScanStorey t in Storeys) { w.Write(t.Key); w.Write(t.Name); w.Write(t.Elevation ?? double.NaN); }
+        w.Write(SiteTransform != null);
+        if (SiteTransform != null) for (int k = 0; k < 16; k++) w.Write(SiteTransform[k]);
     }
 
     public static MeshPackage Read(Stream s)
@@ -160,6 +175,14 @@ public sealed class MeshPackage
         }
         int nw = r.ReadInt32();
         for (int k = 0; k < nw; k++) p.Warnings.Add(r.ReadString());
+        int ns = r.ReadInt32();
+        for (int k = 0; k < ns; k++)
+        {
+            var t = new ScanStorey { Key = r.ReadString(), Name = r.ReadString() };
+            double e = r.ReadDouble(); t.Elevation = double.IsNaN(e) ? null : e;
+            p.Storeys.Add(t);
+        }
+        if (r.ReadBoolean()) { p.SiteTransform = new double[16]; for (int k = 0; k < 16; k++) p.SiteTransform[k] = r.ReadDouble(); }
         return p;
     }
 

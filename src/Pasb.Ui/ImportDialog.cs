@@ -370,7 +370,7 @@ public sealed class ImportDialog : Form
 
     // ------------------------------------------------------------------ estilo
 
-    private static DataGridView Grid()
+    internal static DataGridView Grid()
     {
         var g = new DataGridView
         {
@@ -395,7 +395,7 @@ public sealed class ImportDialog : Form
         return g;
     }
 
-    private static Control HeaderRow(string title, string hint, out Button all, out Button none)
+    internal static Control HeaderRow(string title, string hint, out Button all, out Button none)
     {
         var p = new FlowLayoutPanel { AutoSize = true, BackColor = Brand.Ink, Margin = new Padding(0, 6, 0, 0), WrapContents = false };
         var l = Brand.SectionLabel(title); l.Margin = new Padding(3, 8, 10, 3);
@@ -406,7 +406,7 @@ public sealed class ImportDialog : Form
         return p;
     }
 
-    private static void CheckAll(DataGridView g, bool on) { foreach (DataGridViewRow r in g.Rows) r.Cells[0].Value = on; }
+    internal static void CheckAll(DataGridView g, bool on) { foreach (DataGridViewRow r in g.Rows) r.Cells[0].Value = on; }
     private static RadioButton Radio(string t) => new() { Text = t, AutoSize = true, ForeColor = Brand.BgLight, Margin = new Padding(3, 3, 3, 3) };
     private static CheckBox Check(string t) => new() { Text = t, AutoSize = true, ForeColor = Brand.BgLight, Margin = new Padding(3, 4, 3, 2) };
     private static Label Note(string t) => new() { Text = t, AutoSize = false, Width = 340, Height = 48, ForeColor = Brand.Muted, Font = Brand.Sans(8f), Margin = new Padding(22, 2, 3, 6) };

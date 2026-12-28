@@ -30,6 +30,7 @@
     <Project Path="tests/Pasb.Ui.Tests/Pasb.Ui.Tests.csproj" />
     <Project Path="tests/Pasb.Connector.Tests/Pasb.Connector.Tests.csproj" />
     <Project Path="tests/Pasb.IfcImport.Tests/Pasb.IfcImport.Tests.csproj" />
+    <Project Path="tests/Pasb.IfcLink.AcadTests/Pasb.IfcLink.AcadTests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/ApiInventory/ApiInventory.csproj" />

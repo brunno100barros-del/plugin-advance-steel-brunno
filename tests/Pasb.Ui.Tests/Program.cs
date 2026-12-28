@@ -151,6 +151,60 @@ internal static class Program
             True(ImportDialog.FriendlyName("IfcColumn") == "Pilares" && ImportDialog.FriendlyName("IfcFooBar") == "FooBar", "nomes amigáveis");
             True(Aci.ToColor(1) == System.Drawing.Color.FromArgb(255, 0, 0) && Aci.ToColor(5) == System.Drawing.Color.FromArgb(0, 0, 255), "cores ACI básicas");
         });
+        Run("janela de IFCs vinculados: situação, vários arquivos e ações", () =>
+        {
+            IfcLinkRow[] rows = LinkRows();
+            True(rows[1].NeedsUpdate && rows[1].StatusText == "Precisa atualizar" && rows[2].StatusText == "IFC não encontrado" && rows[3].StatusText == "Descarregado", "situações");
+            True(rows[0].PositionText == "0,0,0" && rows[1].PositionText == "Fora do lugar", "posição");
+            True(IfcLinkDialog.Summary(rows).Contains("4 IFC(s)") && IfcLinkDialog.Summary(rows).Contains("1 para atualizar") && IfcLinkDialog.Summary(rows).Contains("1 não encontrado"), IfcLinkDialog.Summary(rows));
+            IfcLinkDialog Open(Action<IfcLinkDialog> setup)
+            {
+                var d = new IfcLinkDialog(rows, new ImportSettings { Geometry = ImportGeometry.Mesh }) { StartPosition = FormStartPosition.Manual, Location = new System.Drawing.Point(-3000, -3000), ShowInTaskbar = false };
+                d.Shown += (_, _) => d.BeginInvoke(new Action(() => { setup(d); if (d.Visible) d.Close(); }));
+                d.ShowDialog();
+                return d;
+            }
+            static void Click(IfcLinkDialog d, string field) => ((Button)typeof(IfcLinkDialog).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(d)!).PerformClick();
+            using (IfcLinkDialog d = Open(d => { d.Browse = many => many ? new[] { "a.ifc", "b.ifc", "c.ifc" } : Array.Empty<string>(); Click(d, "_add"); }))
+                True(d.Action == IfcLinkAction.Add && d.Files.Count == 3 && d.Origin == Pasb.IfcImport.Model.LinkOrigin.IfcOrigin && d.Settings.Geometry == ImportGeometry.Mesh, "adicionar 3 de uma vez, origem 0,0,0");
+            using (IfcLinkDialog d = Open(d => { d.SelectRows("1", "2"); Click(d, "_update"); })) True(d.Action == IfcLinkAction.Update && d.Ids.SequenceEqual(new[] { "1", "2" }), "atualizar seleção");
+            using (IfcLinkDialog d = Open(d => Click(d, "_updateAll"))) True(d.Ids.Count == 4, "atualizar todos");
+            using (IfcLinkDialog d = Open(d => { d.SelectRows("4"); Click(d, "_load"); })) True(d.Action == IfcLinkAction.Load, "carregar o descarregado");
+            using (IfcLinkDialog d = Open(d => { d.SelectRows("1"); d.Confirm = _ => false; Click(d, "_remove"); })) True(d.Action == IfcLinkAction.Close, "desvincular pede confirmação");
+            using (IfcLinkDialog d = Open(d => { d.SelectRows("2"); Click(d, "_show"); })) True(d.Action == IfcLinkAction.Visibility && d.Ids.Single() == "2", "níveis e tipos de um IFC");
+            using (IfcLinkDialog d = Open(d => { d.SelectRows("1", "2"); Click(d, "_show"); })) True(d.Action == IfcLinkAction.Close, "um IFC por vez");
+            True(rows[0].NameText.StartsWith('▼') && rows[0].NameText.Contains("parcial") && !rows[1].NameText.Contains("parcial"), "nome com a seta");
+            True(IfcLinkToast.Detail(new[] { "a.ifc" }) == "a.ifc foi modificado." && IfcLinkToast.Detail(new[] { "a", "b", "c", "d" }) == "a, b, c e mais 1 foram modificados.", "texto do aviso");
+        });
+        Run("níveis e tipos de um IFC vinculado", () =>
+        {
+            using var d = new IfcLinkFilterDialog("ARQ.ifc", FilterContents(), new[] { "Cobertura", "Nível antigo" }, new[] { "IfcDoor" });
+            True(d.Collect() && d.HiddenStoreys.OrderBy(x => x).SequenceEqual(new[] { "Cobertura", "Nível antigo" }) && d.HiddenTypes.Single() == "IfcDoor", "abre como estava e lembra o que não existe nesta revisão");
+            d.Check("Cobertura", true); d.Check("Térreo", false); d.Check("IfcDoor", true);
+            True(d.Collect() && d.HiddenStoreys.OrderBy(x => x).SequenceEqual(new[] { "Nível antigo", "Térreo" }) && d.HiddenTypes.Count == 0, string.Join(",", d.HiddenStoreys));
+            d.Check("IfcDoor", false); d.Check("IfcWall", false);
+            True(!d.Collect(), "não deixa ocultar tudo");
+        });
+        Run("vínculo pela georreferência da exportação", () =>
+        {
+            // Projeto em coordenadas de obra, a 500 km da origem: ida pela exportação e volta pelo vínculo.
+            var s = new ExportSettings
+            {
+                Geo = GeoChoice.Local, BaseX = 10000, BaseY = 9000, BaseZ = 10000, TargetUnit = TargetUnit.Millimeters,
+                TargetX = 500012345, TargetY = 3004567, TargetZ = 25000, AngleMode = AngleInput.Azimuth, AngleDegrees = 7.25, OutputPath = @"X:\obra\Obra.ifc",
+            };
+            double[] m = LinkGeoreference.FromExport(s, @"C:\p\Obra.dwg", 0.001)!;
+            Point3 t = Georeference.ToTarget(s.ToGeoParameters(0.001)!, new Point3(0, 0, 0));
+            Console.WriteLine($"      origem do desenho na obra: {t}");
+            var o = Pasb.IfcImport.Model.MeshPackage.Apply(m, t.X, t.Y, t.Z);
+            True(Math.Abs(o.x) < 1e-6 && Math.Abs(o.y) < 1e-6 && Math.Abs(o.z) < 1e-6, "origem do desenho: " + o);
+            var b = Pasb.IfcImport.Model.MeshPackage.Apply(m, 500012.345, 3004.567, 25.0);
+            True(Math.Abs(b.x - 10) < 1e-5 && Math.Abs(b.y - 9) < 1e-5 && Math.Abs(b.z - 10) < 1e-5, "ponto base: " + b);
+            True(LinkGeoreference.FromExport(s, @"C:\p\Outro.dwg", 0.001) == null, "configuração de outro desenho não vale");
+            using var with = new IfcLinkDialog(LinkRows(), new ImportSettings(), hasGeoreference: true, origin: Pasb.IfcImport.Model.LinkOrigin.Georeference);
+            using var without = new IfcLinkDialog(LinkRows(), new ImportSettings(), origin: Pasb.IfcImport.Model.LinkOrigin.Georeference);
+            True(with.Origin == Pasb.IfcImport.Model.LinkOrigin.Georeference && without.Origin != Pasb.IfcImport.Model.LinkOrigin.Georeference, "opção só quando existe");
+        });
         Run("modo local exige nome do sistema", () =>
         {
             var s = new ExportSettings { Geo = GeoChoice.Local, LocalCrsName = "", OutputPath = @"C:\x\a.ifc" };
@@ -332,6 +386,9 @@ internal static class Program
             using (var d = new IfcClassDialog(new[] { new IfcClassPart(laje, beamDef) }, "0.15.4")) Shot(d, "classe-ifc-uma.png");
             var shotRows = new[] { new IfcClassListRow("1F0", "StraightBeam", "W200X15", laje), new IfcClassListRow("3C", "Plate", "Chapa 6,3 mm", new IfcOverride("IfcMember", "PURLIN")) };
             using (var d = new IfcClassListDialog(() => shotRows, _ => "", "0.15.4")) Shot(d, "classe-ifc-lista.png");
+            using (var d = new IfcLinkDialog(LinkRows(), new ImportSettings { Geometry = ImportGeometry.Mesh }, "", "0.20.0")) Shot(d, "ifc-vinculados.png");
+            using (var d = new IfcLinkFilterDialog("ARQ-Escola.ifc", FilterContents(), new[] { "Cobertura" }, new[] { "IfcDoor" }, "0.20.0")) Shot(d, "ifc-niveis-tipos.png");
+            using (var d = new IfcLinkToast(new[] { "ARQ-Escola-R03.ifc" }, _ => { })) Shot(d, "ifc-aviso.png");
             Console.WriteLine("imagens: " + dir);
         }
 
@@ -351,6 +408,25 @@ internal static class Program
 
         Console.WriteLine($"{_passed} passaram, {_failed} falharam");
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static Pasb.IfcImport.Model.LinkContents FilterContents() => new()
+    {
+        Storeys = { new() { Name = "Térreo", Elevation = 0, Count = 210 }, new() { Name = "Superior", Elevation = 3.5, Count = 180 }, new() { Name = "Cobertura", Elevation = 7.2, Count = 40 } },
+        Types = { new() { Name = "IfcWall", Count = 250 }, new() { Name = "IfcDoor", Count = 180 } },
+    };
+
+    private static IfcLinkRow[] LinkRows()
+    {
+        var when = new DateTime(2026, 12, 28, 13, 0, 0, DateTimeKind.Utc);
+        const Pasb.IfcImport.Model.LinkOrigin o = Pasb.IfcImport.Model.LinkOrigin.IfcOrigin;
+        return new[]
+        {
+            new IfcLinkRow("1", "ARQ-Escola.ifc", Pasb.IfcImport.Model.LinkState.UpToDate, false, true, true, o, @"X:\Obra\ARQ\ARQ-Escola.ifc", when, true),
+            new IfcLinkRow("2", "HID-Escola.ifc", Pasb.IfcImport.Model.LinkState.Outdated, false, true, false, o, @"X:\Obra\HID\HID-Escola.ifc", when),
+            new IfcLinkRow("3", "ELE-Escola.ifc", Pasb.IfcImport.Model.LinkState.Missing, false, true, true, Pasb.IfcImport.Model.LinkOrigin.Site, @"X:\Obra\ELE\ELE-Escola.ifc", when),
+            new IfcLinkRow("4", "FUN-Escola.ifc", Pasb.IfcImport.Model.LinkState.UpToDate, false, false, false, o, @"X:\Obra\FUN\FUN-Escola.ifc", when),
+        };
     }
 
     private static void Run(string name, Action t)

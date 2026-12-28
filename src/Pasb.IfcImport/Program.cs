@@ -125,10 +125,14 @@ internal static class Reader
         for (int attempt = 0; ; attempt++)
         {
             ctx = new Xbim3DModelContext(model);
-            try { ctx.CreateContext((pct, state) => GeometryStage(progress, pct, state?.ToString() ?? ""), true); break; }
+            if (req.SingleThread) ctx.MaxThreads = 1;
+            try { ctx.CreateContext((pct, state) => GeometryStage(progress, pct, state?.ToString() ?? ""), !req.WorldCoordinates); break; }
             catch (Exception ex) when (attempt < MaxGeometryRetries && GeometryRepair.TryDropFailedClipping(model, ex, out string w)) { pkg.Warnings.Add(w); }
         }
         progress(85, "Preparando as malhas");
+        foreach (IIfcBuildingStorey s in model.Instances.OfType<IIfcBuildingStorey>().OrderBy(s => (double?)s.Elevation ?? double.MaxValue))
+            pkg.Storeys.Add(new ScanStorey { Key = s.GlobalId.ToString(), Name = (string?)s.Name ?? "(nível sem nome)", Elevation = s.Elevation.HasValue ? (double)s.Elevation.Value * k : null });
+        if (model.Instances.OfType<IIfcSite>().FirstOrDefault() is { } site) pkg.SiteTransform = PlacementMetres(site.ObjectPlacement, k);
 
         var geomIds = new Dictionary<int, int>();
         var instances = ctx.ShapeInstances().Where(s => s.RepresentationType != XbimGeometryRepresentationType.OpeningsAndAdditionsExcluded).ToList();
@@ -178,6 +182,41 @@ internal static class Reader
         if (failed > 0) pkg.Warnings.Insert(0, $"{failed} geometria(s) sem triângulos ou com erro de leitura.");
         progress(100, "Pronto");
         return pkg;
+    }
+
+    /// <summary>Posição absoluta (4×4, linhas, translação na última) de um IfcLocalPlacement, em metros.</summary>
+    private static double[]? PlacementMetres(IIfcObjectPlacement? placement, double k)
+    {
+        double[] m = MeshInstance.Identity();
+        int guard = 0;
+        for (IIfcObjectPlacement? cur = placement; cur != null; )
+        {
+            if (cur is not IIfcLocalPlacement lp || ++guard > 64) return null;
+            m = PlacementMath.Multiply(m, Axis(lp.RelativePlacement, k));
+            cur = lp.PlacementRelTo;
+        }
+        return placement == null ? null : m;
+    }
+
+    private static double[] Axis(IIfcAxis2Placement a, double k)
+    {
+        static double C(IEnumerable<double> v, int i) => v.ElementAtOrDefault(i);
+        if (a is IIfcAxis2Placement3D p3)
+        {
+            var o = p3.Location.Coordinates.Select(c => (double)c).ToArray();
+            // O IFC exige Axis e RefDirection juntos; com só um deles, valem os eixos padrão (como na xBIM).
+            bool both = p3.Axis != null && p3.RefDirection != null;
+            double[] z = both ? p3.Axis!.DirectionRatios.Select(c => (double)c).ToArray() : new double[] { 0, 0, 1 };
+            double[] x = both ? p3.RefDirection!.DirectionRatios.Select(c => (double)c).ToArray() : new double[] { 1, 0, 0 };
+            return PlacementMath.FromAxes(C(o, 0) * k, C(o, 1) * k, C(o, 2) * k, x, z);
+        }
+        if (a is IIfcAxis2Placement2D p2)
+        {
+            var o = p2.Location.Coordinates.Select(c => (double)c).ToArray();
+            double[] x = p2.RefDirection != null ? new[] { (double)p2.RefDirection.DirectionRatios[0], (double)p2.RefDirection.DirectionRatios[1], 0 } : new double[] { 1, 0, 0 };
+            return PlacementMath.FromAxes(C(o, 0) * k, C(o, 1) * k, 0, x, new double[] { 0, 0, 1 });
+        }
+        return MeshInstance.Identity();
     }
 
     /// <summary>

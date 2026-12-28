@@ -113,21 +113,48 @@ namespace Pasb.Steel
             return result.Status == AcEd.PromptStatus.OK && result.Value != null ? result.Value.GetObjectIds() : Array.Empty<AcId>();
         }
 
+        /// <summary>Handle, tipo DXF, layer e caixa (mm) de uma entidade AutoCAD que não é peça do Advance Steel (ex.: sólido de arquitetura).</summary>
+        static JsonObject CadEntitySummary(AcId id)
+        {
+            var j = new JsonObject { ["handle"] = id.Handle.ToString(), ["dxf"] = id.ObjectClass?.DxfName };
+            try
+            {
+                using var tr = id.Database.TransactionManager.StartOpenCloseTransaction();
+                if (tr.GetObject(id, Autodesk.AutoCAD.DatabaseServices.OpenMode.ForRead) is Autodesk.AutoCAD.DatabaseServices.Entity e)
+                {
+                    j["layer"] = e.Layer;
+                    Autodesk.AutoCAD.DatabaseServices.Extents3d x = e.GeometricExtents;
+                    j["extents"] = new JsonObject
+                    {
+                        ["min"] = new JsonArray(Math.Round(x.MinPoint.X, 1), Math.Round(x.MinPoint.Y, 1), Math.Round(x.MinPoint.Z, 1)),
+                        ["max"] = new JsonArray(Math.Round(x.MaxPoint.X, 1), Math.Round(x.MaxPoint.Y, 1), Math.Round(x.MaxPoint.Z, 1)),
+                    };
+                }
+                tr.Commit();
+            }
+            catch (Exception ex) { j["error"] = ex.Message; }
+            return j;
+        }
+
         public static JsonNode GetSelection(Params p)
         {
             bool detailed = p.Bool("detailed", true);
             var items = new JsonArray();
-            int nonSteel = 0;
-            foreach (AcId id in SelectedCadIds(As.Doc))
+            var cad = new JsonArray();
+            AcId[] ids = SelectedCadIds(As.Doc);
+            foreach (AcId id in ids)
             {
                 FilerObject o = Objects.FromCad(id);
-                if (o == null) { nonSteel++; continue; }
+                if (o == null) { cad.Add(CadEntitySummary(id)); continue; }
                 items.Add(detailed ? Objects.Details(o) : Objects.Summary(o));
             }
+            // Ler a seleção pelo SelectImplied a esvazia: devolve-se a mesma seleção à tela.
+            if (ids.Length > 0) { try { As.Doc.Editor.SetImpliedSelection(ids); } catch { } }
             return new JsonObject
             {
                 ["count"] = items.Count,
-                ["other_autocad_entities"] = nonSteel,
+                ["other_autocad_entities"] = cad.Count,
+                ["autocad_entities"] = cad,
                 ["objects"] = items,
                 ["hint"] = items.Count == 0 ? "Nothing selected. Ask the user to select objects in Advance Steel (no command running), then call this again." : null,
             };

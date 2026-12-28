@@ -99,13 +99,89 @@ try
         p.Geometries.Add(new MeshGeometry { Id = 1, ReferenceCount = 2, Vertices = new[] { 0.0, 0, 0, 1, 0, 0, 0, 1, 0 }, Triangles = new[] { 0, 1, 2 } });
         p.Instances.Add(new MeshInstance { GeometryId = 1, IfcType = "IfcWall", Name = "Parede ç", StoreyKey = "abc", Color = new byte[] { 1, 2, 3 }, Transparency = 0.5 });
         p.Instances.Add(new MeshInstance { GeometryId = 1, IfcType = "IfcWall" });
-        p.Warnings.Add("aviso");
+        p.Warnings.Add("aviso"); p.Storeys.Add(new ScanStorey { Key = "abc", Name = "Térreo" }); p.SiteTransform = MeshInstance.Identity();
         var ms = new MemoryStream(); p.Write(ms); ms.Position = 0;
         MeshPackage r = MeshPackage.Read(ms);
         True(r.Geometries[0].Triangles.SequenceEqual(new[] { 0, 1, 2 }) && r.Instances[0].Name == "Parede ç" && r.Instances[0].Color![2] == 3 && r.Instances[1].Name == null, "conteúdo");
-        True(r.Warnings.Single() == "aviso" && r.Instances[0].Transparency == 0.5, "avisos e transparência");
+        True(r.Warnings.Single() == "aviso" && r.Instances[0].Transparency == 0.5 && r.Storeys.Single().Name == "Térreo" && r.Storeys[0].Elevation == null && r.SiteTransform![15] == 1, "avisos e transparência");
         bool bad = false; try { MeshPackage.Read(new MemoryStream(Encoding.ASCII.GetBytes("LIXO-QUALQUER"))); } catch (InvalidDataException) { bad = true; }
         True(bad, "arquivo inválido é recusado");
+    });
+
+    // IFC com o local (IfcSite) em coordenadas de obra: 493 km / 7.400 km / 800 m, girado 30°.
+    string Moved(string name, double x, double y, double z, string extra = "")
+    {
+        string t = File.ReadAllText(ifc).Replace("#10=IFCLOCALPLACEMENT($,#4);", "#10=IFCLOCALPLACEMENT($,#90003);");
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        string add = string.Format(ci, "#90001=IFCCARTESIANPOINT(({0:0.0},{1:0.0},{2:0.0}));\n#90002=IFCDIRECTION((0.8660254037844387,0.5,0.));\n#90003=IFCAXIS2PLACEMENT3D(#90001,#2,#90002);\n", x, y, z);
+        t = t.Replace("ENDSEC;\nEND-ISO", add + extra + "ENDSEC;\nEND-ISO").Replace("\r\nENDSEC;\r\nEND-ISO", "\r\n" + add + extra + "ENDSEC;\r\nEND-ISO");
+        if (!t.Contains("#90003=")) throw new Exception("fixture não alterada");
+        string f = Path.Combine(tmp, name); File.WriteAllText(f, t); return f;
+    }
+    (double x, double y, double z) Corner(MeshPackage p, string name, double[]? b = null)
+    {
+        MeshInstance i = p.Instances.First(q => q.Name == name);
+        MeshGeometry g = p.Geometries.Single(q => q.Id == i.GeometryId);
+        double sx = 0, sy = 0, z = double.MaxValue;
+        for (int k = 0; k < g.VertexCount; k++)
+        {
+            var q = MeshPackage.Apply(i.Transform, g.Vertices[3 * k], g.Vertices[3 * k + 1], g.Vertices[3 * k + 2]);
+            if (b != null) q = MeshPackage.Apply(b, q.x, q.y, q.z);
+            sx += q.x; sy += q.y; z = Math.Min(z, q.z);
+        }
+        return (sx / g.VertexCount, sy / g.VertexCount, z);
+    }
+    bool Near((double x, double y, double z) a, double x, double y, double z) => Math.Abs(a.x - x) < 1e-4 && Math.Abs(a.y - y) < 1e-4 && Math.Abs(a.z - z) < 1e-4;
+
+    Run("vínculo: coordenadas reais do IFC, origem 0,0,0 do arquivo", () =>
+    {
+        string f = Moved("utm.ifc", 493_000_000, 7_400_000_000, 800_000);
+        MeshPackage adj = Convert(new ConvertRequest { IfcFile = f }), raw = Convert(new ConvertRequest { IfcFile = f, WorldCoordinates = true });
+        Console.WriteLine($"      V1 com ajuste da xBIM: {Corner(adj, "V1")}; coordenadas reais: {Corner(raw, "V1")}");
+        // V1: (3; 0; 6) m no edifício → girado 30° + local.
+        True(Near(Corner(raw, "V1"), 493_000 + 3 * Math.Cos(Math.PI / 6), 7_400_000 + 1.5, 806), "V1 nas coordenadas do IFC: " + Corner(raw, "V1"));
+        True(raw.SiteTransform != null && Math.Abs(raw.SiteTransform[12] - 493_000) < 1e-6 && Math.Abs(raw.SiteTransform[14] - 800) < 1e-6, "posição do local");
+        double[] b = PlacementMath.InverseRigid(raw.SiteTransform!);
+        True(Near(Corner(raw, "V1", b), 3, 0, 6), "local em 0,0,0: " + Corner(raw, "V1", b));
+        True(LinkRules.DistanceFromOrigin(raw, null) > LinkRules.FarMetres && LinkRules.DistanceFromOrigin(raw, b) < 10, "detecta modelo longe da origem");
+        MeshPackage plain = Convert(new ConvertRequest { IfcFile = ifc, WorldCoordinates = true });
+        True(Near(Corner(plain, "V1"), 3, 0, 6) && plain.Storeys.Select(q => q.Name).SequenceEqual(new[] { "Terreo", "1o Pavimento", "Cobertura" }), "IFC na origem fica igual; níveis no pacote");
+    });
+
+    Run("vínculo: percebe quando a origem do IFC mudou", () =>
+    {
+        MeshPackage v1 = Convert(new ConvertRequest { IfcFile = Moved("a.ifc", 0, 0, 0), WorldCoordinates = true });
+        MeshPackage v2 = Convert(new ConvertRequest { IfcFile = Moved("b.ifc", 10_000, 0, 0), WorldCoordinates = true });
+        var anchors = LinkRules.TakeAnchors(v1, null);
+        True(anchors.Count == 18, "amostra: " + anchors.Count);
+        True(LinkRules.WholeModelShift(anchors, v1, null) == null, "mesmo arquivo: sem deslocamento");
+        True(LinkRules.WholeModelShift(anchors, v2, null) is double d && Math.Abs(d - 10) < 1e-3, "origem andou 10 m");
+        foreach (MeshInstance i in v1.Instances.Take(5)) i.Transform[12] += 3;
+        True(LinkRules.WholeModelShift(anchors, v1, null) == null, "mover 5 de 18 peças é revisão normal");
+    });
+
+    Run("vínculo: versão do arquivo, caminhos e gravação", () =>
+    {
+        string f = Path.Combine(tmp, "v.ifc"); File.WriteAllText(f, "um");
+        FileStamp a = FileStamp.Read(f)!;
+        True(LinkRules.Compare(a, FileStamp.Stat(f)) == LinkState.UpToDate, "igual");
+        File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddMinutes(5));
+        True(LinkRules.Compare(a, FileStamp.Stat(f)) == LinkState.Checking, "data nova: precisa ler o conteúdo");
+        True(LinkRules.Compare(a, FileStamp.Read(f)) == LinkState.UpToDate, "só a data mudou: nada a atualizar");
+        File.WriteAllText(f, "dois");
+        True(LinkRules.Compare(a, FileStamp.Read(f)) == LinkState.Outdated, "conteúdo mudou");
+        using (new FileStream(f, FileMode.Open, FileAccess.Write, FileShare.Read)) True(FileStamp.Read(f) == null, "arquivo ainda sendo gravado: espera");
+        File.Delete(f);
+        True(LinkRules.Compare(a, FileStamp.Stat(f)) == LinkState.Missing, "arquivo ausente");
+
+        var l = new IfcLink { IfcPath = @"X:\obra\arq\casa.ifc", IfcRelative = @"..\arq\casa.ifc", Stamp = a, Origin = LinkOrigin.Site, Base = MeshInstance.Identity(), Anchors = { ["g"] = new double[] { 1, 2, 3 } } };
+        IfcLink r = IfcLink.FromJson(l.ToJson());
+        True(r.Id == l.Id && r.Stamp!.Hash == a.Hash && r.Stamp.SameStat(a) && r.Origin == LinkOrigin.Site && r.Base!.Length == 16 && r.Anchors["g"][2] == 3, "ida e volta");
+        True(LinkRules.ResolveIfc(l, @"D:\copia\aco", p => p == @"D:\copia\arq\casa.ifc") == @"D:\copia\arq\casa.ifc", "caminho relativo");
+        True(LinkRules.ResolveIfc(l, @"D:\copia\aco", _ => false) == l.IfcPath, "caminho original");
+        True(LinkRules.Relative(@"C:\a", @"X:\b\c.ifc") == "" && LinkRules.Relative(@"C:\a\b", @"C:\a\c.ifc") == @"..\c.ifc", "relativo só na mesma unidade");
+        var used = new HashSet<string> { "arq", "arq_2" };
+        True(LinkRules.Unique("arq", used.Contains) == "arq_3", "nome livre");
     });
 
     Run("nomes de layer válidos e cores por nível", () =>
@@ -145,6 +221,33 @@ try
         True(p.Warnings.Any(w => w.Contains("Parede A") && w.Contains("trocado por reta")), "aviso do arco reparado: " + string.Join(" | ", p.Warnings));
         True(p.Warnings.Any(w => w.Contains("Parede B") && w.Contains("sem esse recorte")), "aviso do recorte descartado: " + string.Join(" | ", p.Warnings));
         True(!p.Warnings.Any(w => w.Contains("Parede A") && w.Contains("sem esse recorte")), "parede A manteve o recorte");
+    });
+
+    Run("recorte quebrado em IFC4X3 e folga menor que 1 mm", () =>
+    {
+        // Arquitetura real (Revit 2026, IFC4X3): o reparo ignorava esse esquema e o arquivo inteiro era recusado.
+        string t = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "recorte_quebrado.ifc"));
+        string x3 = System.Text.RegularExpressions.Regex.Replace(t, @"FILE_SCHEMA\s*\(\('[^']*'\)\)", "FILE_SCHEMA(('IFC4X3_ADD2'))");
+        True(x3 != t, "esquema trocado");
+        string f = Path.Combine(tmp, "x3.ifc"); File.WriteAllText(f, x3);
+        foreach (bool single in new[] { false, true })
+        {
+            MeshPackage p = Convert(new ConvertRequest { IfcFile = f, WorldCoordinates = true, SingleThread = single });
+            True(p.Instances.Any(i => i.Name == "Parede A arco quebrado") && p.Instances.Any(i => i.Name == "Parede B contorno aberto"), "as duas paredes entram");
+            True(p.Warnings.Any(w => w.Contains("trocado por reta")) && p.Warnings.Any(w => w.Contains("sem esse recorte")), "avisos: " + string.Join(" | ", p.Warnings));
+        }
+    });
+
+    Run("vínculo: níveis e tipos do arquivo e o que fica oculto", () =>
+    {
+        MeshPackage p = Convert(new ConvertRequest { IfcFile = ifc, WorldCoordinates = true });
+        LinkContents c = LinkContents.From(p);
+        True(c.Storeys.Select(s => s.Name).SequenceEqual(new[] { "Terreo", "1o Pavimento", "Cobertura" }) && c.Storeys.Select(s => s.Elevation).SequenceEqual(new double?[] { 0, 3, 6 }), "níveis em ordem, cotas em metros");
+        True(c.Storeys.Sum(s => s.Count) == 18 && c.Types.Sum(t => t.Count) == 18 && c.Types.Single(t => t.Name == "IfcMember").Count == 6, "contagens");
+        var l = new IfcLink { Contents = c, HiddenStoreys = { "Cobertura" }, HiddenTypes = { "IfcMember" } };
+        IfcLink r = IfcLink.FromJson(l.ToJson());
+        True(r.HasHidden && !r.Shows("cobertura", "IfcColumn") && !r.Shows("Terreo", "IfcMember") && r.Shows("Terreo", "IfcColumn") && r.Shows("Nível novo", "IfcWall"), "regra gravada; nível novo aparece");
+        True(!IfcLink.FromJson("{\"Id\":\"x\"}").HasHidden, "vínculo da 0.19 continua valendo");
     });
 
     Run("IFC inexistente: erro claro", () =>
