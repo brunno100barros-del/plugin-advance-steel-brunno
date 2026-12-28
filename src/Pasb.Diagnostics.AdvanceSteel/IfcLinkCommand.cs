@@ -46,6 +46,7 @@ public sealed class IfcLinkCommand
             if (res != DialogResult.OK) return;
             origin = dlg.Origin;
             var chosen = links.Where(l => dlg.Ids.Contains(l.Id)).ToList();
+            ActiveView.Check(doc, "antes de " + dlg.Action);
             switch (dlg.Action)
             {
                 case IfcLinkAction.Add:
@@ -71,6 +72,7 @@ public sealed class IfcLinkCommand
                     message = $"{chosen.Count} IFC(s) desvinculado(s).";
                     break;
             }
+            message += ViewWarning(doc, dlg.Action.ToString());
         }
     });
 
@@ -81,7 +83,16 @@ public sealed class IfcLinkCommand
         var need = Rows(doc.Database, folder, links).Where(r => r.NeedsUpdate && r.State != LinkState.Missing).Select(r => r.Id).ToHashSet();
         string msg = need.Count == 0 ? "todos os IFCs vinculados estão em dia." : Update(doc, folder, links.Where(l => need.Contains(l.Id)).ToList());
         doc.Editor.WriteMessage("\nPASB: " + msg + "\n");
+        ViewWarning(doc, "atualizar pelo aviso");
     });
+
+    /// <summary>Aviso se a vista ativa se perdeu na operação; vazio se está boa.</summary>
+    private static string ViewWarning(AcDoc doc, string stage)
+    {
+        if (ActiveView.Check(doc, "fim de " + stage)) return "";
+        doc.Editor.WriteMessage($"\nPASB: ATENÇÃO: {ActiveView.Warning}.\n");
+        return $" ATENÇÃO: {ActiveView.Warning}.";
+    }
 
     private static void Guard(string command, Action<AcDoc, string> body)
     {
@@ -191,6 +202,7 @@ public sealed class IfcLinkCommand
                 System.Windows.Forms.Application.DoEvents();
                 MeshPackage? pkg = IfcEngine.Convert(IfcEngine.ExePath(), IfcLinkStore.Request(l, file), progress.Report, () => progress.CancelRequested);
                 if (pkg == null) return Summary(ok, problems, "cancelado");
+                ActiveView.Check(doc, "conversão do IFC");
 
                 bool first = l.Stamp == null;
                 if (first) FixOrigin(l, pkg, geo, ref sharedBase, progress);
@@ -199,6 +211,7 @@ public sealed class IfcLinkCommand
                 temp = Path.Combine(folder, l.DwgRelative) + ".novo";
                 IfcDrawer.ImportStats? st = IfcLinkStore.BuildDwg(doc.Database, unit, l, pkg, temp,
                     (pct, stage) => { progress.Report(pct, stage); System.Windows.Forms.Application.DoEvents(); }, () => progress.CancelRequested);
+                ActiveView.Check(doc, "geração do DWG auxiliar");
                 if (st == null) return Summary(ok, problems, "cancelado");
                 progress.Report(100, "Recarregando a referência no desenho");
                 System.Windows.Forms.Application.DoEvents();
@@ -206,6 +219,7 @@ public sealed class IfcLinkCommand
                 l.Stamp = stamp; l.UpdatedUtc = DateTime.UtcNow; l.Contents = LinkContents.From(pkg); l.Anchors = LinkRules.TakeAnchors(pkg, l.Base);
                 l.IfcPath = file; l.IfcRelative = LinkRules.Relative(folder, file);
                 bool moved = IfcLinkStore.Apply(doc.Database, l, temp);
+                ActiveView.Check(doc, "recarga da Xref");
                 ok++;
                 ed.WriteMessage($"\nPASB: {l.DisplayName} {(first ? "vinculado" : "atualizado")} em {clock.Elapsed.TotalSeconds:0.0} s: {st.Summary()}");
                 foreach (string w in pkg.Warnings.Take(5)) ed.WriteMessage("\nPASB: aviso: " + w);

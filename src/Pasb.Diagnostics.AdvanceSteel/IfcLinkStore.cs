@@ -119,7 +119,11 @@ internal static class IfcLinkStore
     internal static string DrawingFolder(Database db) => Path.GetDirectoryName(db.Filename)!;
     internal static string DwgPath(IfcLink l, string folder) => Path.GetFullPath(Path.Combine(folder, l.DwgRelative));
 
-    /// <summary>Gera o DWG auxiliar num arquivo novo, sem tocar no que está em uso. Nulo se o usuário cancelou.</summary>
+    /// <summary>
+    /// Gera o DWG auxiliar num arquivo novo, sem tocar no que está em uso. Nulo se o usuário cancelou.
+    /// O progresso deixa a interface do AutoCAD rodar (DoEvents): nesses momentos o desenho de trabalho volta a ser o do
+    /// usuário, para o editor nunca enxergar o auxiliar.
+    /// </summary>
     internal static IfcDrawer.ImportStats? BuildDwg(Database host, double unit, IfcLink link, MeshPackage pkg, string file, Action<int, string> progress, Func<bool> cancelled)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -130,12 +134,30 @@ internal static class IfcLinkStore
             HostApplicationServices.WorkingDatabase = aux;
             aux.Insunits = host.Insunits;      // mesma unidade: a Xref entra com escala 1
             aux.Measurement = host.Measurement;
-            IfcDrawer.ImportStats? st = IfcDrawer.Draw(aux, SymbolUtilityServices.GetBlockModelSpaceId(aux), unit, pkg, Choice(link, pkg), progress, cancelled, link.Base, link.Shows);
+            IfcDrawer.ImportStats? st = IfcDrawer.Draw(aux, SymbolUtilityServices.GetBlockModelSpaceId(aux), unit, pkg, Choice(link, pkg), Report, cancelled, link.Base, link.Shows);
             if (st == null) return null;
-            aux.SaveAs(file, DwgVersion.Current);
+            SaveAux(aux, previous, file);
             return st;
         }
         finally { HostApplicationServices.WorkingDatabase = previous; }
+
+        void Report(int pct, string stage)
+        {
+            HostApplicationServices.WorkingDatabase = previous;
+            try { progress(pct, stage); }
+            finally { HostApplicationServices.WorkingDatabase = aux; }
+        }
+    }
+
+    /// <summary>
+    /// Grava o DWG auxiliar com o desenho do usuário de volta como desenho de trabalho. Gravar o desenho de trabalho faz o
+    /// editor adotar a vista ativa dele; como o auxiliar é descartado em seguida, o editor ficava com uma vista apagada e a
+    /// faixa de opções derrubava o programa (ERRO FATAL e0434352h, 0.19.0 a 0.20.1).
+    /// </summary>
+    private static void SaveAux(Database aux, Database host, string file)
+    {
+        HostApplicationServices.WorkingDatabase = host;
+        aux.SaveAs(file, DwgVersion.Current);
     }
 
     // ------------------------------------------------------------------ mostrar/ocultar níveis e tipos
@@ -183,8 +205,7 @@ internal static class IfcLinkStore
                     }
                     tr.Commit();
                 }
-                aux.SaveAs(temp, DwgVersion.Current);
-                HostApplicationServices.WorkingDatabase = previous;
+                SaveAux(aux, previous, temp);
             }
             Apply(db, link, temp);
             return (visible, total);

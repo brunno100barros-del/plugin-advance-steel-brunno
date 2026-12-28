@@ -65,12 +65,13 @@ public sealed class LinkTest
         string ifc = Path.Combine(dir, "arq", "niveis.ifc"), ifc2 = Path.Combine(dir, "inst", "niveis.ifc");
         var settings = new ImportSettings { Geometry = ImportGeometry.Mesh };
 
+        int ticks = 0, foreign = 0;
         bool Update(IfcLink l)
         {
             string file = LinkRules.ResolveIfc(l, dir);
             MeshPackage p = IfcEngine.Convert(exe, IfcLinkStore.Request(l, file), (_, _) => { }, () => false)!;
             string tmp = IfcLinkStore.DwgPath(l, dir) + ".novo";
-            IfcDrawer.ImportStats st = IfcLinkStore.BuildDwg(db, 1000, l, p, tmp, (_, _) => { }, () => false)!;
+            IfcDrawer.ImportStats st = IfcLinkStore.BuildDwg(db, 1000, l, p, tmp, (_, _) => { ticks++; foreign += HostApplicationServices.WorkingDatabase == db ? 0 : 1; }, () => false)!;
             True(st.Failed == 0 && st.Skipped == 0, "desenho: " + st.Summary());
             l.Stamp = FileStamp.Read(file); l.Anchors = LinkRules.TakeAnchors(p, l.Base);
             return IfcLinkStore.Apply(db, l, tmp);
@@ -104,6 +105,14 @@ public sealed class LinkTest
             True(Is(first, -150, -225, 0, 6150, 5150, 6300), "caixa: " + first);
             True(IfcLinkStore.FindXref(db, a) is { Loaded: true, AtOrigin: true, Placed: true }, "Xref carregada na origem");
         });
+        Run("a interface só roda com o desenho do usuário como desenho de trabalho", () =>
+            True(ticks > 0 && foreign == 0 && HostApplicationServices.WorkingDatabase == db, $"{ticks} chamadas, {foreign} com o DWG auxiliar"));
+        void ViewIsAlive(string when)
+        {
+            using var tr = db.TransactionManager.StartOpenCloseTransaction();
+            True(tr.GetObject(AcApp.DocumentManager.MdiActiveDocument.Editor.ActiveViewportId, OpenMode.ForRead).Database == db, when);
+        }
+        Run("vista ativa continua válida depois de vincular (ERRO FATAL e0434352h da 0.20.0)", () => ViewIsAlive("depois de vincular"));
         Run("dados do vínculo gravados no desenho", () =>
         {
             List<IfcLink> all = IfcLinkStore.Load(db);
@@ -159,6 +168,7 @@ public sealed class LinkTest
             var r = IfcLinkStore.ApplyVisibility(db, a);
             True(r == (16, 18) && Count() == (16, 18), "sem a cobertura (2 vigas): " + r + " " + Count());
             True(IfcLinkStore.FindXref(db, a) is { Loaded: true, AtOrigin: true }, "Xref recarregada em 0,0,0");
+            ViewIsAlive("depois de ocultar");
             True(IfcLinkStore.Load(db).Single(l => l.Id == a.Id).HiddenStoreys.Single() == "Cobertura", "gravado no desenho");
             a.HiddenTypes.Add("IfcMember"); IfcLinkStore.ApplyVisibility(db, a);
             True(Count() == (10, 18), "sem cobertura e montantes: " + Count());

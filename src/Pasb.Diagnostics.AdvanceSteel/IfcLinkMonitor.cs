@@ -33,6 +33,7 @@ internal static class IfcLinkMonitor
     private static Task<Result>? _check;
     private static IfcLinkToast? _toast;
     private static string _toastDoc = "";
+    private static bool _viewOk = true;                         // vista ativa boa na última conferência
     private static string? _pending;                             // comando esperando o desenho ficar livre
     private static readonly HashSet<string> _notified = new(StringComparer.OrdinalIgnoreCase);
     // Última leitura de cada arquivo (acessado só pela tarefa de fundo, uma por vez).
@@ -63,6 +64,12 @@ internal static class IfcLinkMonitor
         bool free = doc.Editor.IsQuiescent;
         if (free && _pending is { } cmd) { _pending = null; doc.SendStringToExecute(cmd + " ", true, false, true); return; }
         if (free) _links = Read(doc.Database);
+        if (free && _links.Count > 0)
+        {
+            bool good = ActiveView.Check(doc, "uso do desenho, depois do comando");
+            if (!good && _viewOk) doc.Editor.WriteMessage($"\nPASB: ATENÇÃO: {ActiveView.Warning}.\n");
+            _viewOk = good;
+        }
 
         if (_check is { IsCompleted: true } done)
         {

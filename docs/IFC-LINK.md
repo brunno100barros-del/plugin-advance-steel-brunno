@@ -1,4 +1,4 @@
-# IFC vinculado (0.20.0)
+# IFC vinculado (0.20.2)
 
 O botão **PASB > IFC > IFCs vinculados** (comando `PASB_VINCULAR_IFC`) liga um ou mais arquivos IFC ao desenho, no molde do **Gerenciar vínculos** do Revit. Cada IFC vira um DWG 3D, inserido como referência (Xref) na origem **0,0,0**. Quando um IFC muda, o PASB avisa e atualiza com um clique, sempre no mesmo lugar.
 
@@ -56,8 +56,13 @@ O aviso não cancela o comando em andamento: **Atualizar agora** espera o desenh
 - **Desenho salvo em outra pasta:** o DWG auxiliar aparece como ausente, e **Atualizar** o gera na pasta nova.
 - **Erro num IFC** não impede os outros e mantém a versão anterior na tela.
 - **Queda do motor geométrico:** em arquivos grandes o OpenCascade pode cair no modo paralelo. O PASB repete a conversão sozinho com uma thread, mais lenta.
+- **Vista ativa:** depois de cada operação, e enquanto há vínculos no desenho, o PASB confere se a vista ativa ainda existe. Se não existir, avisa e registra a etapa em `%LOCALAPPDATA%\PASB\inicio.log`: nessa situação o AutoCAD fecha com `ERRO FATAL e0434352h`.
 - **Layers** aparecem como `IFC_<arquivo>|IFC_<nível>`, e o congelar/cor de cada uma pode ser mudado no desenho (VISRETAIN = 1).
 - Dados do vínculo: dicionário `PASB_IFC_LINKS` do desenho.
+
+## Correção na 0.20.2: erro fatal depois de vincular
+
+Da 0.19.0 à 0.20.1, o Advance Steel podia fechar com `ERRO FATAL: Unhandled e0434352h Exception` algum tempo depois de vincular, atualizar ou ocultar itens de um IFC. O DWG auxiliar era gravado como desenho de trabalho, e o editor adotava a vista ativa dele; com o auxiliar descartado, a vista deixava de existir. Agora o desenho do usuário volta a ser o de trabalho antes da gravação, e um teste confere a vista ativa.
 
 ## Limitações
 
